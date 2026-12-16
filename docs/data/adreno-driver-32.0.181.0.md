@@ -368,10 +368,58 @@ rounds, Python and C# interleaved:
 | C#, earlier pins 1.30.0, 0.17.1, qnn 2.6.0, same day | 18.6, 17.2, 19.1 | 18.3 (17.2 to 19.1) | 437.7 |
 | C#, earlier pins, 2026-10-29 | | 18.53 | 453.50 |
 
+## NPU output quality, GenieX v0.13.0 (2026-12-15)
+
+The change that moved NPU prefill was GenieX v0.13.0 making W8A8 the default Hexagon matmul (release notes,
+qualcomm/GenieX#1713). These runs check whether the answers changed, and what that default accounts for in speed. Same
+laptop, Adreno 32.0.181.0, GenieX v0.13.0 (llama.cpp `56354d9`), Qwen3 GGUF Q4_0. The power state was not recorded for
+these runs; the prefill figures below match the AC runs of the same day (4,296 to 4,352 tok/s), so the machine was in its
+normal state.
+
+**What W8A8 accounts for in prefill.** `geniex-bench`, Qwen3-4B, llama.cpp, NPU, 512-token prompt, 128 generated, `-r 3`,
+the two settings interleaved for 3 rounds (median per round, then the three rounds):
+
+| Setting | Prefill tok/s per round | Decode tok/s | First token |
+| --- | --- | --- | --- |
+| default (W8A8 matmul; attention at GenieX's default) | 4,292, 4,250, 4,269 | 34.4, 34.4, 34.4 | 119 to 121 ms |
+| `GGML_HEXAGON_MM_SELECT=2 GGML_HEXAGON_FA_SELECT=2` (FP16 HMX matmul and attention, the pre-v0.13.0 default) | 2,076, 2,074, 2,078 | 34.4, 34.4, 34.4 | 247 ms |
+
+On GenieX v0.9.3 the same cell measured 1,486.89 tok/s (above). The variable setting follows the pull request's
+description of the previous default.
+
+**Answers, greedy** (`--temperature 0 --top-k 1 --seed 1 --think=false`, at most 160 tokens; the code is in
+`evals/npu-quality/`). Checks passed of 22 short prompts (6 arithmetic and logic, 5 facts, 4 output format, 2 code
+reading, 5 tool-call proposals), then the 8 questions about a 9,544-character (1,671-word, about 2,300-token) document:
+
+| Model, check | CPU | NPU, FP16 setting | NPU, default (W8A8) |
+| --- | --- | --- | --- |
+| Qwen3-4B, short prompts | 18/22 | 18/22 | 19/22 |
+| Qwen3-4B, of which tool calls | 5/5 | 5/5 | 5/5 |
+| Qwen3-4B, document questions | 8/8 | 8/8 | 8/8 |
+| Qwen3-1.7B, short prompts | 18/22 | 18/22 | 18/22 |
+| Qwen3-1.7B, of which tool calls | 5/5 | 5/5 | 5/5 |
+| Qwen3-4B, short answers identical to the CPU's | n/a | 20/22 (prefix share 0.92) | 19/22 (0.93) |
+| Qwen3-4B, document answers identical to the CPU's | n/a | 8/8 | 8/8 |
+| Qwen3-1.7B, short answers identical to the CPU's | n/a | 18/22 (0.90) | 18/22 (0.86) |
+| Qwen3-4B, mean decode tok/s over the 30 answers | 31.8 | 33.7 | 33.7 |
+
+By category on the 4B (CPU, FP16, W8A8): arithmetic and logic 3/6 in all three, facts 5/5, output format 4/4, code reading
+1/2, 1/2 and 2/2. The one prompt whose result differed between variants was `print('ab'*3)` on the 4B: the CPU and the
+FP16 setting printed the alphabet doubled up (`abbccdd...`) and the default printed `ababab`. The prompts failed by every
+variant on both models are the same ones (for example `1234 + 8765`, where the 4B answered `21099` on the CPU and the FP16
+setting and `2109` on the default). The default NPU configuration repeated itself on all 22 short prompts (22/22 identical
+texts on a second run). The answer texts are kept on the measuring machine (`.atlas-local/benchmarks/quality/`).
+
+**Prompt set.** 22 fixed short prompts; one document built from a seeded generator with eight planted facts (a hotel
+price, a gate, a date, a name, a closing time, a number of days, a baggage weight, an access code) at 4, 17, 30, 43, 56,
+69, 82 and 94 % of its length. The tool-call prompts give three tool signatures in a system prompt and ask for a JSON
+call; one asks a question that needs no tool.
+
 ## Not measured
 
-- Output quality, tool-call accuracy or numerical agreement of any NPU path on the 2026-12-15 stack, against the
-  earlier one. Only speed was measured.
+- Output quality beyond the fixed set in the section above: no log-probabilities or perplexity, no context longer
+  than about 2,300 tokens, and no model other than Qwen3-4B and Qwen3-1.7B (so not Phi-4-mini or the 30B), and only
+  against the CPU and the FP16 setting, not against GenieX v0.9.3.
 - The `geniex-bench` v0.9.3 harness on the 2026-12-15 runtime, or v0.13.0 on the 2026-10-29 runtime: the harness and
   the runtime changed together.
 - Foundry Local and the WebGPU path on the 2026-12-15 stack.
