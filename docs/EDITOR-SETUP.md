@@ -219,6 +219,8 @@ characters per message, and everything with `--full`.
 | --- | --- |
 | The model is not in the picker | Business/Enterprise policy for custom models is off, or the entry in `chatLanguageModels.json` has a mistake. Restart VS Code. |
 | Nothing appears in the proxy log | The editor is not using the proxy's URL, or the model entry was not picked. |
+| `geniex serve` fails with "bind: Only one usage of each socket address" | Port 18181 is already in use, usually by a `geniex serve` you started earlier. Find it with the `Get-NetTCPConnection` command in [section 6](#6-stop-everything), and either use that server or stop it first. |
+| "SoX is not installed, some features may not work" at server start | Harmless for a text server: SoX is only for audio features. |
 | `502` with "proxy could not reach the server" | `geniex serve` is not running on the `--upstream` address. |
 | `404` | The `url` is missing the API path. It must end in `/chat/completions`. |
 | The first reply takes minutes | Prompt processing of the editor's first, large request on the CPU. Watch the proxy console for the request; later requests reuse the cached prefix. |
