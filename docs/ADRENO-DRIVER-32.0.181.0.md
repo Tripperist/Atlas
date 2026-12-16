@@ -90,8 +90,14 @@ through OpenCL is at 12.8 tok/s on the new driver, so WebGPU is about seven time
 
 ## Where this leaves the workspace
 
-- The recorded baseline (`50595dce79eb`) is still the **old** driver; do **not** run
-  `Update-Workspace.ps1 -Accept` on the new one. An accepted baseline claims that the combination worked.
+- The recorded baseline (`.atlas-local/baseline.json`) is `b1e7645e6ede`, the **new**-driver stack (Adreno
+  32.0.181.0, recorded 2026-10-29 15:25), not the old one. `Update-Workspace.ps1` therefore reports drift against
+  the slow-GPU stack, and an accepted baseline claims that the combination worked: read it as the state in which
+  the regression was measured, not as a known-good stack. The old-driver stack `50595dce79eb` is in the history.
+  Do not `-Accept` a newer stack on this driver without saying so.
+- On 2026-12-15 the workspace was updated past that baseline (stack `61fd2ad6791b`: NPU driver 30.0.230.10000,
+  GenieX v0.13.0, onnxruntime 1.32.0, onnxruntime-genai 0.20.0, onnxruntime-qnn 2.9.0) and not accepted. The Adreno
+  driver was still 32.0.181.0, and the stock llama.cpp canary's GPU decode was still 12.9 tok/s.
 - Do **not** run `Export-BenchResults.ps1` while on the new driver. It publishes the latest AC session of each
   cell, and for every GPU cell that is now the slow one. The published tables in BENCHMARKS.md ("Current
   figures") were generated before this and still show the old driver's figures.
