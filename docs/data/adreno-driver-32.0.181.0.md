@@ -244,8 +244,137 @@ Enabling the xmem path did not change any figure outside the run-to-run spread. 
 is described upstream as an F16 x F32 GEMM. Not run on 32.0.172.2. `llama-bench -o json` left the output array
 without its closing `]` and the wrapper script exited with code 5; all ten files held complete results.
 
+## After a software update, Adreno driver unchanged at 32.0.181.0 (2026-12-15)
+
+The workspace was updated on 2026-12-15 with `Scripts/Update-Workspace.ps1 -Apply` and measured again on the same
+laptop, still on Adreno driver **32.0.181.0**. Compared with the 2026-10-29 run on 32.0.181.0 (stack `b1e7645e6ede`):
+
+| | 2026-10-29 (`b1e7645e6ede`) | 2026-12-15 (`61fd2ad6791b`) |
+| --- | --- | --- |
+| Adreno driver | 32.0.181.0 | 32.0.181.0 |
+| NPU driver | 30.0.228.10000 | 30.0.230.10000 |
+| GenieX | v0.9.3 (llama.cpp `e467e5b`) | v0.13.0 (llama.cpp `56354d9`) |
+| `geniex-bench` harness | v0.9.3 | v0.13.0 (SHA256 verified) |
+| onnxruntime / onnxruntime-genai / onnxruntime-qnn | 1.30.0 / 0.17.1 / 2.7.0 | 1.32.0 / 0.20.0 / 2.9.0 |
+| Foundry Local, Windows build | 0.12.1, 28120 | 0.12.1, 28120 |
+| Stock llama.cpp (control, canary) | b10566 | b10566 (unchanged binary) |
+
+The table lists the Python packages. The C# programs use the NuGet versions pinned in their `.csproj` files, which were
+not updated and last changed on 2026-10-16: for `OrtBench` that is Microsoft.ML.OnnxRuntime 1.30.0,
+Microsoft.ML.OnnxRuntimeGenAI 0.17.1 and Qualcomm.ML.OnnxRuntime.QNN 2.6.0 (its default `QnnVersion`). So the C#
+rows below ran on the same ONNX Runtime packages on both dates, and only the Python rows ran on the updated ones.
+
+`uv sync --upgrade` also updated 26 other Python packages (among them `foundry-local-sdk` 2.4.1 to 2.5.0 and
+`huggingface_hub` 2.4.0 to 2.7.0), and the GenieX installer took v0.11.0 to v0.13.0 (SHA256 verified). An intermediate
+state (stack `fa6850f98a90`: GenieX v0.11.0, onnxruntime 1.31.0, onnxruntime-genai 0.19.0, onnxruntime-qnn 2.8.0) was
+only smoke-tested. The GenieX v0.13.0 release notes (2026-12-11) list, among other items, "default llama.cpp Hexagon
+matmul to W8A8 INT HMX" (qualcomm/GenieX#1713); v0.12.0 (2026-11-24) lists a bump of the bundled QAIRT to 2.51.
+
+Conditions: AC power, battery 100 %, scheme Balanced, CPU 2 to 6 % busy at the start of each suite step and repeat
+(11 % at the first canary attempt), run folder `20261215-202629-stack-compare` (an earlier attempt,
+`20261215-202544-stack-compare`, stopped at the canary and ran no step).
+
+**Canary (stock llama.cpp b10566, Qwen3-0.6B, against its recorded AC reference of 5 runs):**
+
+| Reading | CPU prefill | CPU decode | GPU prefill | GPU decode |
+| --- | --- | --- | --- | --- |
+| Reference (5 runs) | 1,671.6 | 187.1 | 1,288.5 | 100.4 |
+| 20:25, first attempt | 1,508.4 | 169.9 | 1,172.0 | 12.9 (13 %) |
+| 20:26, before the suite | 1,600.9 | 170.2 | 1,179.2 | 12.9 (13 %) |
+| after the suite | 1,548.1 | 180.7 | 1,189.7 | 12.9 (13 %) |
+
+The canary aborts on GPU decode (below 60 % of the reference) in all three readings; the suite was run with
+`-IgnoreCanary`.
+
+**GenieX, `geniex-bench`, 512-token prompt, 128 generated, 3 repeats (prefill tok/s / decode tok/s):**
+
+| Cell | 2026-10-29 (v0.9.3) | 2026-12-15, suite run | repeat 1 | repeat 2 |
+| --- | --- | --- | --- | --- |
+| Qwen3-4B, llama.cpp, NPU | 1,486.89 / 28.69 | 4,296.09 / 34.93 | 4,352.04 / 34.70 | 4,299.81 / 34.18 |
+| Phi-4-mini, llama.cpp, NPU | 1,649.95 / 31.56 | 3,864.21 / 36.99 | 3,856.03 / 37.07 | 3,781.14 / 36.70 |
+| Qwen3-4B, QAIRT, NPU | 2,127.32 / 32.80 | 2,136.82 / 27.69 | 2,198.36 / 34.73 | 2,239.03 / 33.56 |
+| Qwen3-4B, llama.cpp, GPU | 305.71 / 9.04 | 409.76 / 9.59 | 413.39 / 9.63 | 406.01 / 9.27 |
+| Qwen3-4B, llama.cpp, CPU | 261.12 / 30.49 | 283.51 / 31.51 | 272.24 / 31.14 | 258.76 / 28.78 |
+| Phi-4-mini, llama.cpp, CPU | 318.91 / 33.42 | 339.15 / 34.00 | 309.78 / 33.08 | 285.34 / 29.29 |
+
+First token (s), same runs, in the same row order:
+
+| Cell | 2026-10-29 | 2026-12-15, suite run | repeat 1 | repeat 2 |
+| --- | --- | --- | --- | --- |
+| Qwen3-4B, llama.cpp, NPU | 0.34 | 0.12 | 0.12 | 0.12 |
+| Phi-4-mini, llama.cpp, NPU | 0.31 | 0.13 | 0.13 | 0.14 |
+| Qwen3-4B, QAIRT, NPU | 0.24 | 0.24 | 0.23 | 0.23 |
+| Qwen3-4B, llama.cpp, GPU | 1.68 | 1.25 | 1.24 | 1.26 |
+| Qwen3-4B, llama.cpp, CPU | 1.96 | 1.81 | 1.88 | 1.98 |
+| Phi-4-mini, llama.cpp, CPU | 1.61 | 1.51 | 1.65 | 1.79 |
+
+The two repeats were `Scripts/Invoke-BenchPrefill.ps1 -Matrix -PromptTokens 512 -Repeat 3` run twice in a row (20:46
+and 20:49), CPU 2.8 % and 6 % busy at the start.
+
+**GenieX, `geniex infer`, Qwen3-4B Q4_0, short prompt, 160 tokens, 3 runs (tok/s, per run, then mean):**
+
+| Unit | 2026-10-29 | 2026-12-15 |
+| --- | --- | --- |
+| CPU | 32.0 | 31.4, 33.9, 30.8: 32.0 |
+| GPU | 8.9 | 9.5, 9.3, 9.3: 9.4 |
+| NPU | 31.6 | 36.4, 36.5, 36.5: 36.5 |
+
+First token (s), 2026-10-29 then 2026-12-15: CPU 0.10 then 0.13, GPU 0.30 then 0.17, NPU 0.10 then 0.10 (`geniex
+infer` rounds to 0.1 s). GPU engine utilisation peaked at 61 to 64 % during the GPU runs.
+
+**Qwen3-1.7B Q4_0, NPU, `Update-Workspace.ps1` smoke test** (one short run each, not interleaved; CPU 7.4 % busy
+before and 30 % busy after, with a browser using 0.5 to 1 core): 72.6 tok/s on GenieX v0.11.0 (stack `fa6850f98a90`), 76.9 on v0.13.0. The
+2026-10-29 suite figure for the same model and unit was 67.8.
+
+**Stock llama.cpp b10566, Qwen3-Coder-30B Q4_0, `-p 512 -n 128`, 3 interleaved rounds (tok/s):**
+
+| | 2026-10-29 | 2026-12-15, per round |
+| --- | --- | --- |
+| GPU decode | 5.86 | 5.4, 5.4, 5.8 |
+| GPU prefill | 68.19 | 68.4, 68.4, 68.2 |
+| CPU decode | 41.53 | 29.9, 36.9, 40.6 |
+| CPU prefill | 134.18 | 123.6, 123.7, 133.2 |
+
+**ONNX Runtime GenAI, Phi-4-mini-reasoning, NPU, 512 prompt / 128 generated, 3 rounds, Python and C# interleaved
+(decode tok/s per round; the harness's printed mean and range):**
+
+| | 2026-10-29 (median figures) | 2026-12-15, per round | mean (range) |
+| --- | --- | --- | --- |
+| Python (updated packages: onnxruntime 1.32.0, genai 0.20.0, qnn 2.9.0) | decode 16.69, prefill 413.80 | 20.2, 16.9, 17.7 | 18.3 (16.9 to 20.2), prefill 468.4 |
+| C# (same NuGet versions on both dates: 1.30.0, 0.17.1, QNN 2.6.0) | decode 18.53, prefill 453.50 | 18.6, 17.2, 19.1 | 18.3 (17.2 to 19.1), prefill 437.7 |
+
+Commands: the same `geniex-bench`, `geniex infer` and `llama-bench` lines as in the Commands section above, run by
+`Scripts/Invoke-BenchSuite.ps1 -Suite stack-compare -IgnoreCanary`. The `Compare-BenchStacks.ps1 -From b1e7645e -To
+61fd2ad6` report calls the stock llama.cpp controls "held" (four figures within 10 %) and lists the six components in
+the first table as the only differences between the stacks.
+
+**Later on 2026-12-15, after the C# pins and the system tools were updated.** The C# NuGet pins moved to
+Microsoft.ML.OnnxRuntime 1.32.0, Microsoft.ML.OnnxRuntimeGenAI 0.20.0 and Qualcomm.ML.OnnxRuntime.QNN 2.9.0
+(Microsoft.AI.Foundry.Local 2.5.0 for `AtlasChat` and `FoundryProbe`; all five projects build). `winget` took uv 0.13.5
+to 0.13.15, Python 3.14.7 to 3.14.11 (the virtualenv was rebuilt from the lock at the same package versions; all 10,890
+installed files match their recorded hashes), Git 2.55.0.5 to 2.56.1.2 and the Foundry Local CLI 0.12.1 to 0.14.0. The
+stack id stayed `61fd2ad6791b`, because it leaves out Foundry Local, the NuGet pins and the interpreter; each history
+record stores the Foundry version separately, and every figure above was measured with Foundry Local 0.12.1.
+
+`Scripts/Invoke-BenchSuite.ps1 -Suite ort -IgnoreCanary` on that state (AC power, CPU 3.1 % busy at the start of the
+step; 14.1 % at the first canary reading, with a browser and the Claude app using about 0.4 core each; canary GPU decode
+12.6 and 12.0 tok/s, abort as before). ONNX Runtime GenAI, Phi-4-mini-reasoning, NPU, 512 prompt / 128 generated, 3
+rounds, Python and C# interleaved:
+
+| | Decode per round (tok/s) | Mean (range) | Prefill |
+| --- | --- | --- | --- |
+| Python, onnxruntime 1.32.0, genai 0.20.0, qnn 2.9.0 | 17.0, 18.8, 15.9 | 17.3 (15.9 to 18.8) | 421.1 |
+| C#, onnxruntime 1.32.0, genai 0.20.0, qnn 2.9.0 | 17.4, 17.5, 17.5 | 17.5 (17.4 to 17.5) | 434.5 |
+| C#, earlier pins 1.30.0, 0.17.1, qnn 2.6.0, same day | 18.6, 17.2, 19.1 | 18.3 (17.2 to 19.1) | 437.7 |
+| C#, earlier pins, 2026-10-29 | | 18.53 | 453.50 |
+
 ## Not measured
 
+- Output quality, tool-call accuracy or numerical agreement of any NPU path on the 2026-12-15 stack, against the
+  earlier one. Only speed was measured.
+- The `geniex-bench` v0.9.3 harness on the 2026-12-15 runtime, or v0.13.0 on the 2026-10-29 runtime: the harness and
+  the runtime changed together.
+- Foundry Local and the WebGPU path on the 2026-12-15 stack.
 - The 4B and 30B models through WebGPU.
 - The GenieX long-context runs (`longctx`, `genie-30b`) on 32.0.181.0; the GenieX 30B was measured at a 512-token
   prompt only.
