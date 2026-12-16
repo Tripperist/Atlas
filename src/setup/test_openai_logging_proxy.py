@@ -156,6 +156,10 @@ class ProxyTests(unittest.TestCase):
             proxy.server_close()
             proxy.log_f.close()
 
+    def test_a_second_proxy_cannot_take_a_port_that_is_in_use(self):
+        with self.assertRaises(OSError):
+            p.Server(("127.0.0.1", self.port), p.Proxy)
+
 
 if __name__ == "__main__":
     unittest.main()

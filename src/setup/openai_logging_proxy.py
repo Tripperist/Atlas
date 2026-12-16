@@ -245,7 +245,9 @@ class Proxy(http.server.BaseHTTPRequestHandler):
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # On Windows SO_REUSEADDR lets a second process bind a port that is already in use, and connections then go to either
+    # one, so a restarted proxy could sit silent beside the old one. Only POSIX gets the option (for quick restarts).
+    allow_reuse_address = os.name != "nt"
 
 
 def main():
