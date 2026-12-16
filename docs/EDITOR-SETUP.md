@@ -85,7 +85,7 @@ python src\setup\openai_logging_proxy.py
 ```
 
 It listens on `127.0.0.1:18182`, forwards every request to `127.0.0.1:18181` and streams the reply back unchanged.
-It prints one line per request and writes one JSON record per request to
+It prints a line when each request arrives (`-> POST ...`, with the model, the number of messages and tools, and the size) and another when the reply is finished (`<- POST ...`), so a slow reply is visible while it is still being generated. It writes one JSON record per request to
 `.atlas-local\proxy-logs\proxy-<start time>.jsonl` (git ignores `.atlas-local`).
 
 | Option | Default | Meaning |
@@ -154,7 +154,7 @@ result answers the question, stop and answer" reduced this in testing (see [What
 
 ## 5. Read the log
 
-The console line for each request shows the path, the status, the number of messages and tools, the time to first
+The console line printed when a reply finishes shows the path, the status, the number of messages and tools, the time to first
 byte, the finish reason and the tool calls the model made. For the detail, read the JSONL:
 
 ```powershell

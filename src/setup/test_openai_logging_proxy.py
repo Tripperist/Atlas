@@ -2,8 +2,10 @@
 
     python src/setup/test_openai_logging_proxy.py
 """
+import contextlib
 import http.client
 import http.server
+import io
 import json
 import os
 import sys
@@ -155,6 +157,19 @@ class ProxyTests(unittest.TestCase):
             proxy.shutdown()
             proxy.server_close()
             proxy.log_f.close()
+
+    def test_a_line_is_printed_when_the_request_arrives_and_another_when_it_ends(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.call("POST", "/v1/chat/completions", {"model": "m1", "messages": [{"role": "user", "content": "x"}], "tools": [{"function": {"name": "t"}}]})
+        lines = out.getvalue().splitlines()
+        arrived = [x for x in lines if " -> POST" in x]
+        done = [x for x in lines if " <- POST" in x]
+        self.assertEqual((len(arrived), len(done)), (1, 1))
+        self.assertIn("model=m1", arrived[0])
+        self.assertIn("msgs=1 tools=1", arrived[0])
+        self.assertLess(lines.index(arrived[0]), lines.index(done[0]))
+        self.assertIn("200", done[0])
 
     def test_a_second_proxy_cannot_take_a_port_that_is_in_use(self):
         with self.assertRaises(OSError):

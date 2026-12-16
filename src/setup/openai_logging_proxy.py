@@ -3,7 +3,7 @@
     python src/setup/openai_logging_proxy.py [--listen 127.0.0.1:18182] [--upstream 127.0.0.1:18181] [--full]
 
 Point the editor at http://127.0.0.1:18182/v1 instead of the server. Every request is forwarded unchanged and the
-reply is streamed back as it arrives. One JSON line per exchange goes to <log-dir>/proxy-<start time>.jsonl and a one-line
+reply is streamed back as it arrives. A console line is printed when each request arrives and another when its reply is finished. One JSON line per exchange goes to <log-dir>/proxy-<start time>.jsonl and a one-line
 summary to the console, so a request the server rejects, or that the editor sends in a shape the server does not
 expect, can be read afterwards.
 
@@ -177,6 +177,10 @@ class Proxy(http.server.BaseHTTPRequestHandler):
                "client_headers": {k: ("(present, not logged)" if k.lower() in SECRET else v) for k, v in self.headers.items()
                                   if k.lower() not in {"host", "content-length", "connection", "accept-encoding"}},
                "request": summarize_request(body, srv.full, srv.max_content)}
+        q = rec["request"] if isinstance(rec["request"], dict) else {}
+        print(f"{datetime.datetime.now():%H:%M:%S} #{number} -> {self.command} {self.path} "
+              f"model={q.get('model')} stream={q.get('stream')} msgs={len(q['messages']) if 'messages' in q else None} "
+              f"tools={(q.get('tools') or {}).get('count')} bytes={len(body)}", flush=True)  # on arrival: a slow reply is otherwise silent
         captured = bytearray()
         ctype = None
         status = None
@@ -234,7 +238,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         tools = (r.get("tools") or {}).get("count") if isinstance(r, dict) else None
         msgs = len(r["messages"]) if isinstance(r, dict) and "messages" in r else None
         resp_s = rec["response"] or {}
-        print(f"{datetime.datetime.now():%H:%M:%S} #{number} {self.command} {self.path} -> {status} "
+        print(f"{datetime.datetime.now():%H:%M:%S} #{number} <- {self.command} {self.path} {status} "
               f"{'stream ' if 'event-stream' in (ctype or '') else ''}msgs={msgs} tools={tools} "
               f"ttfb={rec['time_to_first_byte_s']}s total={rec['total_s']}s finish={resp_s.get('finish_reason')} "
               f"calls={[c.get('name') for c in resp_s.get('tool_calls', [])] if isinstance(resp_s, dict) else None}"
