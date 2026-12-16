@@ -8,6 +8,9 @@
     prompt length, measuring script) measured on both stacks, the figure on each, the change,
     and whether it is a real change, within the noise, or the same.
 
+    Output-quality records (Invoke-BenchQuality.ps1: are the answers still right, not only fast) are compared
+    in a table of their own: checks passed on each stack, for the models both were checked on.
+
     Rules, see BenchCompare.psm1: records measured on battery and records marked invalid are
     never used; AC power is preferred over "not recorded"; the latest record stands for a
     cell. A control (stock llama.cpp) is shown first and apart: if it moved, the machine was
@@ -66,6 +69,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'AtlasBaseline.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'BenchCompare.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'BenchQuality.psm1') -Force
 
 $records = @(Get-AtlasBenchmarkHistory)
 if (-not $records.Count) { Write-Host 'The history is empty.' -ForegroundColor Yellow; return }
@@ -143,5 +147,17 @@ Write-Host ("{0} changed by {1} % or more beyond the noise: {2} better, {3} wors
     @($notable | Where-Object Verdict -EQ 'better').Count, @($notable | Where-Object Verdict -EQ 'worse').Count)
 if ($rows | Where-Object { $_.FromPower -eq '?' -or $_.ToPower -eq '?' }) {
     Write-Host 'Power: ? means the power state was not recorded; those figures may have been measured on battery.' -ForegroundColor DarkGray
+}
+
+# Output quality (Invoke-BenchQuality.ps1): checks passed, for the models both stacks were checked on.
+$quality = @(Compare-AtlasQuality -Records $records -From $From -To $To -IncludeBattery:$IncludeBattery)
+if ($quality.Count) {
+    Write-Host ''
+    Write-Host 'Output quality: checks passed (the answers, not the speed).' -ForegroundColor Cyan
+    $quality | Format-Table -AutoSize -Property @{ n = 'Model'; e = { $_.Model -replace '^.*/', '' } }, Compute, Part,
+        @{ n = 'From'; e = { '{0}/{1}' -f $_.FromPassed, $_.FromTotal }; a = 'right' }, @{ n = 'To'; e = { '{0}/{1}' -f $_.ToPassed, $_.ToTotal }; a = 'right' },
+        @{ n = 'To, same as CPU'; e = { $_.ToSameAsReference }; a = 'right' }, Verdict | Out-String | Write-Host
+    $wq = @($quality | Where-Object Verdict -EQ 'worse')
+    if ($wq.Count) { Write-Host ("{0} quality result(s) got worse: read the raw answers under .atlas-local/benchmarks/quality/." -f $wq.Count) -ForegroundColor Yellow }
 }
 if ($PassThru) { $rows }

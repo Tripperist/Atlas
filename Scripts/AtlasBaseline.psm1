@@ -183,7 +183,8 @@ function Write-AtlasBaseline {
     history stays self-describing after baseline.json is replaced.
 
     History format 2 (schemaVersion 2) adds, beside the original fields: a stable
-    `id`; `kind` (benchmark, control or smoke); `conditions` and `onAcPower`, the
+    `id`; `kind` (benchmark, control, smoke, canary or quality: the last carries
+    answer checks, not speeds; see BenchQuality.psm1); `conditions` and `onAcPower`, the
     state the run was made under (BenchConditions.psm1); `codeRev`, the Atlas
     revision, with +dirty when Scripts, src or evals differ from it; and optional
     n, stdev, reps, order, promptKind, ctxSize, seed, harness, harnessVersion and
@@ -236,7 +237,7 @@ function Add-AtlasBenchmarkRecord {
         [hashtable]$Extra,
         # ---- history format 2
         # smoke records (the check Update-Workspace runs) are never published
-        [ValidateSet('benchmark', 'control', 'smoke', 'canary')][string]$Kind = 'benchmark',
+        [ValidateSet('benchmark', 'control', 'smoke', 'canary', 'quality')][string]$Kind = 'benchmark',
         $Conditions,
         [string]$Harness,
         [string]$HarnessVersion,
@@ -317,7 +318,7 @@ function Get-AtlasBenchmarkHistory {
         [string]$StateId,
         # leave out records marked invalid and those measured on battery
         [switch]$Valid,
-        [ValidateSet('benchmark', 'control', 'smoke', 'canary')][string]$Kind
+        [ValidateSet('benchmark', 'control', 'smoke', 'canary', 'quality')][string]$Kind
     )
 
     $path = Get-AtlasHistoryPath
