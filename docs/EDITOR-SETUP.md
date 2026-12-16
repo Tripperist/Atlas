@@ -112,26 +112,30 @@ curl.exe http://127.0.0.1:18182/v1/models
 5. VS Code opens `chatLanguageModels.json`. Set the model entry to point at the **proxy**, not the server:
 
    ```json
-   {
-     "name": "GenieX local",
-     "vendor": "customendpoint",
-     "apiKey": "local",
-     "apiType": "chat-completions",
-     "models": [
-       {
-         "id": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0",
-         "name": "Qwen3-Coder 30B (local)",
-         "url": "http://127.0.0.1:18182/v1/chat/completions",
-         "toolCalling": true,
-         "vision": false,
-         "maxInputTokens": 30000,
-         "maxOutputTokens": 2048
-       }
-     ]
-   }
+   [
+     {
+       "name": "GenieX local",
+       "vendor": "customendpoint",
+       "apiType": "chat-completions",
+       "models": [
+         {
+           "id": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0",
+           "name": "Qwen3-Coder 30B (local)",
+           "url": "http://127.0.0.1:18182/v1/chat/completions",
+           "toolCalling": true,
+           "vision": false,
+           "maxInputTokens": 30000,
+           "maxOutputTokens": 2048
+         }
+       ]
+     }
+   ]
    ```
 
-   The field names are taken from the VS Code documentation's example, which is for another provider; the
+   The file is an array of providers; the wizard in steps 1 to 4 creates the entry and leaves `id` and `name` empty, so fill
+   them in. `id` must be the model id exactly as `/v1/models` lists it, and `vision` is `false` because this model reads
+   text only. The wizard may keep the API key in VS Code's own secret storage rather than in this file; if requests fail
+   with an authentication error, add `"apiKey": "local"` to the provider. The field names are taken from the VS Code documentation's example, which is for another provider; the
    documentation says to give the full URL including the API path. `maxInputTokens` stays under the server's
    `--nctx` of 32768 so that the prompt and the reply fit.
 6. Save, restart VS Code if the model does not appear, and pick it in the chat model picker. Use **Agent** mode for
@@ -218,7 +222,7 @@ characters per message, and everything with `--full`.
 | Symptom | Likely cause |
 | --- | --- |
 | The model is not in the picker | Business/Enterprise policy for custom models is off, or the entry in `chatLanguageModels.json` has a mistake. Restart VS Code. |
-| Nothing appears in the proxy log | The editor is not using the proxy's URL, or the model entry was not picked. |
+| Nothing appears in the proxy log | The editor is not using the proxy's URL, or the model entry was not picked. Or two proxies are running: an older one (started before the 2026-12-16 fix, which let a second proxy share the port on Windows) answers and logs to its own file. Check with the `Get-NetTCPConnection` command in [section 6](#6-stop-everything) and stop the older one. |
 | `geniex serve` fails with "bind: Only one usage of each socket address" | Port 18181 is already in use, usually by a `geniex serve` you started earlier. Find it with the `Get-NetTCPConnection` command in [section 6](#6-stop-everything), and either use that server or stop it first. |
 | "SoX is not installed, some features may not work" at server start | Harmless for a text server: SoX is only for audio features. |
 | `502` with "proxy could not reach the server" | `geniex serve` is not running on the `--upstream` address. |
