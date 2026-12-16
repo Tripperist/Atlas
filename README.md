@@ -15,6 +15,7 @@ Laptop with a Snapdragon X2 Elite (X2E78100), 64 GB RAM, Windows 11 ARM64.
 | **Running, reporting and comparing benchmarks** | [docs/RUNNING-BENCHMARKS.md](docs/RUNNING-BENCHMARKS.md) |
 | **Code quality: what the models write, and how to score it** | [docs/RUNNING-BENCHMARKS.md, section 12](docs/RUNNING-BENCHMARKS.md#12-code-quality-how-well-do-the-models-write-code) |
 | **Resolved bugs and superseded findings** | [docs/ARCHIVE.md](docs/ARCHIVE.md) |
+| **Serving a model to VS Code, with a logging proxy** | [docs/EDITOR-SETUP.md](docs/EDITOR-SETUP.md) |
 | **Compiling your own models** | [docs/COMPILING.md](docs/COMPILING.md) |
 | **Contributor rules** | [AGENTS.md](AGENTS.md) |
 
@@ -616,6 +617,9 @@ geniex pull unsloth/Qwen3-0.6B-GGUF:Q4_0 --model-hub hf
 geniex serve                                              # 127.0.0.1:18181
 geniex serve --host 127.0.0.1:8080 --compute npu --power-mode burst
 ```
+
+To use the server from VS Code, and to log what the editor sends, see
+[docs/EDITOR-SETUP.md](docs/EDITOR-SETUP.md).
 
 ```python
 import requests

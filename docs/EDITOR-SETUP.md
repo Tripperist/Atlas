@@ -1,0 +1,236 @@
+# Using `geniex serve` from VS Code, with a logging proxy
+
+How to serve a local model with `geniex serve`, put a logging proxy in front of it, and point VS Code
+(GitHub Copilot Chat) at the proxy, so that when the editor and the server disagree about a request you can read
+what was actually sent.
+
+Everything runs from the repository root on the Snapdragon X2 Elite machine, in PowerShell 7.
+
+> **Status (2026-12-16): what has actually been run.**
+>
+> - **Run:** `geniex serve` with `unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0` on the CPU (v0.13.0), called
+>   directly with scripted requests: tool calls (single, dependent chain, `tool_choice: required`, streamed) work and
+>   a repeated prompt prefix is reused. The logging proxy against that server and against a small model, and its
+>   offline tests (`src/setup/test_openai_logging_proxy.py`).
+> - **Not run:** a real editor session. The VS Code settings below come from the
+>   [VS Code documentation](https://code.visualstudio.com/docs/agent-customization/model-providers), not from a
+>   working setup here. Treat the field names as likely, not verified, until the proxy log shows a Copilot request
+>   arriving and being answered. Visual Studio 2026 is not covered: whether it accepts an arbitrary OpenAI-compatible
+>   URL was not confirmed.
+> - **Measurements below** (`Prompt-processing speed`) come from one battery-powered session and are not in the
+>   benchmark history.
+
+**Contents**
+
+1. [What you need](#1-what-you-need)
+2. [Start the server](#2-start-the-server)
+3. [Start the logging proxy](#3-start-the-logging-proxy)
+4. [Configure VS Code](#4-configure-vs-code)
+5. [Read the log](#5-read-the-log)
+6. [Stop everything](#6-stop-everything)
+7. [What to expect](#7-what-to-expect)
+8. [Privacy](#8-privacy)
+9. [When something goes wrong](#9-when-something-goes-wrong)
+10. [Tests](#10-tests)
+
+---
+
+## 1. What you need
+
+- GenieX v0.13.0 or later on the PATH (`geniex --version`). See the [README](../README.md) for installing it.
+- A model that supports tool calls, already pulled. Agent mode in an editor needs tool calling. The coder model
+  below is a 16 GB download:
+
+  ```powershell
+  geniex pull unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0 --model-hub hf
+  ```
+
+- Python 3.14 (the proxy uses only the standard library, so no `uv sync` is needed to run it).
+- VS Code with GitHub Copilot Chat. If your Copilot plan is Business or Enterprise, an administrator must have
+  enabled the "Bring Your Own Language Model Key in VS Code" policy, or the custom endpoint will not appear.
+
+The server and the proxy listen on `127.0.0.1` only. The proxy refuses any other address.
+
+## 2. Start the server
+
+Open one terminal and leave it running:
+
+```powershell
+geniex serve --compute cpu --model "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0" --nctx 32768 --think=false --keepalive 3600 --skip-update
+```
+
+| Flag | Why |
+| --- | --- |
+| `--compute cpu` | The measured choice for this model while the Adreno OpenCL regression is unexplained ([write-up](ADRENO-DRIVER-32.0.181.0.md)). The GPU path is the same llama.cpp OpenCL backend and is slow on driver 32.0.181.0. |
+| `--nctx 32768` | The default is 4096, far too small for an editor: an agent's first request carries the system prompt and the tool definitions, thousands of tokens before your question. |
+| `--think=false` | No reasoning block in replies, which editors do not expect. |
+| `--keepalive 3600` | Keeps the model loaded for an hour of idle time, so only the first request pays the load (about 30 s for this model). |
+| `--skip-update` | Do not check for a newer GenieX at start. |
+
+It listens on `127.0.0.1:18181`. Check it:
+
+```powershell
+curl.exe http://127.0.0.1:18181/v1/models
+```
+
+Do not run an NPU benchmark while `geniex serve` is up: a running server holds QNN graphs, even with no model
+loaded, and the NPU run fails with `QNN_GRAPH_ERROR_INVALID_HANDLE` ([troubleshooting](../README.md#12-troubleshooting)).
+
+## 3. Start the logging proxy
+
+Open a second terminal:
+
+```powershell
+python src\setup\openai_logging_proxy.py
+```
+
+It listens on `127.0.0.1:18182`, forwards every request to `127.0.0.1:18181` and streams the reply back unchanged.
+It prints one line per request and writes one JSON record per request to
+`.atlas-local\proxy-logs\proxy-<start time>.jsonl` (git ignores `.atlas-local`).
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--listen` | `127.0.0.1:18182` | Where the editor connects. Localhost only. |
+| `--upstream` | `127.0.0.1:18181` | The `geniex serve` address. |
+| `--log-dir` | `.atlas-local\proxy-logs` | Where the log goes. |
+| `--max-content` | `300` | Characters kept of each message. |
+| `--full` | off | Also log the complete request bodies and raw replies. This writes your source code to disk, see [Privacy](#8-privacy). |
+
+Check it, through the proxy this time:
+
+```powershell
+curl.exe http://127.0.0.1:18182/v1/models
+```
+
+## 4. Configure VS Code
+
+1. Open the Command Palette and run **Chat: Manage Language Models** (or use the gear icon in the model picker).
+2. Choose **Add Models**, then **Custom Endpoint**.
+3. Enter a group name, a display name, and an API key. The server does not check keys, so any placeholder works,
+   such as `local`. (Whether VS Code accepts an empty key was not established.)
+4. Choose the API type **Chat Completions**. That is the API `geniex serve` implements.
+5. VS Code opens `chatLanguageModels.json`. Set the model entry to point at the **proxy**, not the server:
+
+   ```json
+   {
+     "name": "GenieX local",
+     "vendor": "customendpoint",
+     "apiKey": "local",
+     "apiType": "chat-completions",
+     "models": [
+       {
+         "id": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0",
+         "name": "Qwen3-Coder 30B (local)",
+         "url": "http://127.0.0.1:18182/v1/chat/completions",
+         "toolCalling": true,
+         "vision": false,
+         "maxInputTokens": 30000,
+         "maxOutputTokens": 2048
+       }
+     ]
+   }
+   ```
+
+   The field names are taken from the VS Code documentation's example, which is for another provider; the
+   documentation says to give the full URL including the API path. `maxInputTokens` stays under the server's
+   `--nctx` of 32768 so that the prompt and the reply fit.
+6. Save, restart VS Code if the model does not appear, and pick it in the chat model picker. Use **Agent** mode for
+   tool calls.
+
+To connect without the proxy, change the port in `url` to `18181`.
+
+Settings that may have changed in your VS Code version: the older `github.copilot.chat.customOAIModels` setting is
+deprecated in favor of the Custom Endpoint provider, and the built-in Ollama provider is deprecated. Check the
+[current documentation](https://code.visualstudio.com/docs/agent-customization/model-providers) if a menu or field
+is not where this guide says.
+
+**A system prompt helps.** `geniex serve` ignores `parallel_tool_calls: false`, and the models can call a tool
+again after they already have its result. A custom instruction such as "Call one tool at a time. Once a tool
+result answers the question, stop and answer" reduced this in testing (see [What to expect](#7-what-to-expect)).
+
+## 5. Read the log
+
+The console line for each request shows the path, the status, the number of messages and tools, the time to first
+byte, the finish reason and the tool calls the model made. For the detail, read the JSONL:
+
+```powershell
+Get-Content (Get-ChildItem .atlas-local\proxy-logs\*.jsonl | Sort-Object LastWriteTime | Select-Object -Last 1) |
+  ForEach-Object { $r = $_ | ConvertFrom-Json; [pscustomobject]@{ n = $r.n; path = $r.path; status = $r.status; total_s = $r.total_s; tools = $r.request.tools.count; finish = $r.response.finish_reason } } |
+  Format-Table
+```
+
+Each record has:
+
+- **`request`**: the field names the editor sent, `model`, `stream`, `stream_options`, `tool_choice`,
+  `parallel_tool_calls`, the tools' names and schema size, and for every message its role, the size of its content
+  and a preview. Look here for a field the server does not know, or a `tool_choice` it handles differently.
+- **`status`, `time_to_first_byte_s`, `total_s`, `error`**: whether the server answered and how long it took.
+- **`response`**: for chat requests the finish reason (`stop`, `tool_calls`, `length`), the assembled text and tool
+  calls (streamed replies are put back together) and the token usage.
+- **`client_headers`**: the headers the editor sent, with `Authorization`, `api-key`, `x-api-key` and cookies shown
+  as "(present, not logged)".
+
+A request the editor sent but the server rejected has a non-200 `status` and the server's error in `response`. A
+request that never appears was not sent to the proxy: check the `url` in `chatLanguageModels.json`.
+
+## 6. Stop everything
+
+Stop each of the two processes by its process id, so that nothing else is touched:
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 18181,18182 | Select-Object LocalPort, OwningProcess
+Stop-Process -Id <the OwningProcess of port 18182>
+Stop-Process -Id <the OwningProcess of port 18181>
+```
+
+Or press Ctrl+C in each terminal. The model unloads with the server.
+
+## 7. What to expect
+
+Measured on this machine with the 30B coder model on the CPU, on battery (one session, not in the benchmark
+history, so read the figures as indicative):
+
+| | Result |
+| --- | --- |
+| First request | About 30 s extra to load the model. |
+| Prompt processing | A 7,403-token prompt took 113 s, about 65 tok/s. An editor's first agent request is this large. |
+| The same prefix again | A follow-up that shared the prefix took 7.1 s: the server reuses the cached prefix, so only the first request of a session is slow. |
+| Text replies | Stream as they are generated; the first token arrived in 0.6 s on a short prompt. |
+| Tool calls | Arrive as structured `tool_calls` with `finish_reason: tool_calls`, in two chunks once generation ends (not token by token). `tool_choice: required` works. |
+| Dependent tool chains | The 30B chained correctly (look up the city, then call the weather tool for it) but, without a "stop once you have the answer" instruction, re-called a tool 3 to 4 times in the same reply. The 4B model guessed the second call's argument instead of waiting for the first result. |
+
+Not measured here: the NPU through `geniex serve` for an editor. A QAIRT bundle's context is fixed at 4096 tokens in
+its `genie_config.json`, less than an agent's first prompt; the GGUF models on the NPU use the llama.cpp path,
+where `--nctx` applies.
+
+## 8. Privacy
+
+The log contains fragments of what the editor sent: your source files and prompts, up to `--max-content`
+characters per message, and everything with `--full`.
+
+- `.atlas-local` is ignored by Git. Keep the log out of commits, issues and uploads. Delete old logs when finished.
+- API keys and cookies are never written.
+- The proxy sends nothing anywhere but the local server. It listens on localhost only.
+- It sees only the traffic you point at it: VS Code's other connections do not pass through it.
+
+## 9. When something goes wrong
+
+| Symptom | Likely cause |
+| --- | --- |
+| The model is not in the picker | Business/Enterprise policy for custom models is off, or the entry in `chatLanguageModels.json` has a mistake. Restart VS Code. |
+| Nothing appears in the proxy log | The editor is not using the proxy's URL, or the model entry was not picked. |
+| `502` with "proxy could not reach the server" | `geniex serve` is not running on the `--upstream` address. |
+| `404` | The `url` is missing the API path. It must end in `/chat/completions`. |
+| The first reply takes minutes | Prompt processing of the editor's first, large request on the CPU. Watch the proxy console for the request; later requests reuse the cached prefix. |
+| The reply is empty | An identical request sent twice may return an empty reply on some GenieX versions ([qualcomm/GenieX#1554](https://github.com/qualcomm/GenieX/issues/1554)); change the prompt. |
+| Agent mode does not call tools | `toolCalling` is not `true`, or the model chosen cannot call tools. The record's `request.tools.count` shows whether tools were sent. |
+| The model keeps calling the same tool | See the system-prompt note in [section 4](#4-configure-vs-code). |
+
+## 10. Tests
+
+The proxy has offline tests (a fake upstream on localhost, no model): pass-through, streaming, tool-call
+assembly, key redaction and the 502 reply.
+
+```powershell
+python src\setup\test_openai_logging_proxy.py
+```
