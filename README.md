@@ -1555,6 +1555,16 @@ format.
 - **The write-up:** [RESULTS.md](evals/csharp-task-planner/RESULTS.md), with the task, how it was judged, and what
   it does not show.
 
+### Are the NPU's answers still right?
+
+A runtime update can change what a model says without changing how fast it says it. `Invoke-BenchQuality.ps1`
+runs 22 short prompts and 8 questions about a ~2,300-token document through `geniex infer` on the NPU and the CPU,
+scores every answer, and records checks passed so a stack comparison shows them. It is a step of the `stack-compare`
+suite (leave it out with `-NoQuality`). On GenieX v0.13.0, whose new default doubles NPU prefill, Qwen3-4B and 1.7B
+passed the same checks on the NPU as on the CPU, including all tool-call proposals and all 8 document questions:
+[the data sheet](docs/data/adreno-driver-32.0.181.0.md#npu-output-quality-geniex-v0130-2026-12-15),
+[how it works](evals/npu-quality/README.md), [how to run it](docs/RUNNING-BENCHMARKS.md#invoke-benchquality).
+
 ---
 
 ## 11. Keeping the workspace current

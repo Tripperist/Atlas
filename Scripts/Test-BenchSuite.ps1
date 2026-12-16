@@ -131,6 +131,42 @@ exit $(if ($env:STUB_CANARY_EXIT) { [int]$env:STUB_CANARY_EXIT } else { 0 })
         Check '-StopOnError stops at the failed step' ((((Steps).id) -join ',') -eq 'first,broken')
 
         Write-Host ''
+        Write-Host 'The output-quality step' -ForegroundColor Cyan
+        # a step marked "quality": true writes a quality record (answers checked, no speed)
+        Set-Content (Join-Path $tmp 'qual.ps1') @'
+param([switch]$AllowBattery)
+Import-Module '@@MODULE@@' -Force
+$null = Add-AtlasBenchmarkRecord -State @{ id = ('cd' * 32) } -Source 'Invoke-BenchQuality.ps1' -Model 'qmodel' -Compute 'npu' -Kind quality -Extra @{ quality = @{ promptSet = '1'; decodeTokS = 30; parts = @{ short = @{ passed = 19; total = 22; byCategory = @{ tool = @(5, 5) } }; longctx = @{ passed = 8; total = 8 } } } }
+Write-Host 'stub quality ok'
+'@.Replace('@@MODULE@@', $mod)
+        $qualPath = (Join-Path $tmp 'qual.ps1') -replace '\\', '/'
+        $qm = @'
+{ "description": "stub suite with a quality step", "steps": [
+  { "id": "speed",   "script": "@@OK@@",   "estimateMinutes": 1, "needs": ["cpu"], "args": { "Model": "m", "Sizes": [64] } },
+  { "id": "quality", "script": "@@QUAL@@", "estimateMinutes": 5, "needs": ["cpu"], "quality": true, "args": {} }
+] }
+'@ -replace '@@OK@@', $okPath -replace '@@QUAL@@', $qualPath
+        Set-Content (Join-Path $suites 'stubq.json') $qm
+        Start-Sleep -Seconds 1
+        $r = Run "-Suite stubq -DryRun $common"
+        Check 'a dry run lists the quality step and counts its minutes' (($r.Output -match 'quality  \(~5 min') -and ($r.Output -match '2 step\(s\), about 6 min')) $r.Output
+        $r = Run "-Suite stubq -DryRun -NoQuality $common"
+        Check '-NoQuality leaves it out of the plan and the estimate' (($r.Output -notmatch 'quality  \(') -and ($r.Output -match '1 step\(s\), about 1 min')) $r.Output
+        $r = Run "-Suite stubq -AllowBattery -NoQuality $common"
+        Check '-NoQuality runs only the other steps' ((((Steps).id) -join ',') -eq 'speed' -and $r.Exit -eq 0)
+        Start-Sleep -Seconds 1
+        $r = Run "-Suite stubq -AllowBattery -Skip quality $common"
+        Check '-Skip quality leaves out just that step too' ((((Steps).id) -join ',') -eq 'speed')
+        $r = Run "-Suite stubq -NoQuality -Only quality $common"
+        Check '-NoQuality with -Only on the quality step leaves nothing to run, and says so' (($r.Exit -ne 0) -and ($r.Output -match 'No steps selected'))
+        Start-Sleep -Seconds 1
+        $r = Run "-Suite stubq -AllowBattery $common"
+        $sum = Get-Content (Join-Path (Latest).FullName 'summary.md') -Raw
+        $parts = $sum -split 'Output quality'
+        Check 'a full run runs both steps' ((((Steps).id) -join ',') -eq 'speed,quality' -and $r.Exit -eq 0 -and $r.Output -match 'stub quality ok')
+        Check 'the summary shows the quality record in its own table, not in the speed table' (($parts.Count -eq 2) -and ($parts[0] -notmatch 'qmodel') -and ($parts[1] -match '\| qmodel \| npu \| 19/22 \| 5/5 \| 8/8 \|')) $sum
+
+        Write-Host ''
         Write-Host 'The canary' -ForegroundColor Cyan
         Start-Sleep -Seconds 1
         $r = Run "-Suite stub -AllowBattery -Only first $common"

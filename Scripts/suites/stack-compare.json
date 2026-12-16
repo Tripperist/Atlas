@@ -1,5 +1,5 @@
 {
-  "description": "What to run after a stack change (GenieX, QAIRT, Foundry, ORT, driver) to see what moved: the prefill matrix, short-prompt decode on the three compute units, the stock llama.cpp control, and ONNX Runtime GenAI.",
+  "description": "What to run after a stack change (GenieX, QAIRT, Foundry, ORT, driver) to see what moved: the prefill matrix, short-prompt decode on the three compute units, the stock llama.cpp control, ONNX Runtime GenAI, and a check that the NPU answers are still right (leave that out with -NoQuality).",
   "steps": [
     {
       "id": "prefill-matrix",
@@ -30,6 +30,16 @@
       "estimateMinutes": 4,
       "needs": ["npu"],
       "args": { "Rounds": 3 }
+    },
+    {
+      "id": "npu-quality",
+      "script": "Invoke-BenchQuality.ps1",
+      "estimateMinutes": 5,
+      "needs": ["npu", "cpu"],
+      "optional": true,
+      "quality": true,
+      "note": "Output quality, not speed: 22 short prompts and 8 questions about a ~2,300-token document on the NPU and the CPU (the reference). Leave it out with -NoQuality or -Skip npu-quality. Skipped, not failed, if GenieX or the Qwen3-4B GGUF is not there.",
+      "args": { "Model": ["qwen3-4b"], "Variant": ["cpu", "npu"] }
     }
   ]
 }

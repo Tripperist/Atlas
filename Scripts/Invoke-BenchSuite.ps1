@@ -64,6 +64,11 @@
 .PARAMETER AllowBattery
     Pass -AllowBattery to every step; everything is then recorded onAcPower = false.
 
+.PARAMETER NoQuality
+    Leave out the output-quality step(s): the steps a manifest marks "quality": true (Invoke-BenchQuality.ps1, about
+    5 minutes, which checks that the answers are still right and not only fast). `-Skip npu-quality` does the same for
+    that one step; -Only npu-quality runs just it. If -Only names a quality step, -NoQuality leaves nothing to run.
+
 .PARAMETER NoCanary
     Skip the canary. A manifest can also opt out with "canary": false (smoke does: it
     proves the harnesses run and measures nothing worth gating).
@@ -89,6 +94,7 @@ param(
     [string[]]$Only,
     [string[]]$Skip,
     [switch]$StopOnError,
+    [switch]$NoQuality,
     [switch]$AllowBattery,
     # The canary (Invoke-BenchCanary.ps1) runs before the steps, and again after them. Abort
     # stops the suite unless -IgnoreCanary; -NoCanary skips it.
@@ -106,6 +112,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $suiteDir = if ($SuiteDir) { $SuiteDir } else { Join-Path $PSScriptRoot 'suites' }
 Import-Module (Join-Path $PSScriptRoot 'AtlasBaseline.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'BenchConditions.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'BenchQuality.psm1') -Force
 
 function Get-Suites {
     Get-ChildItem $suiteDir -Filter '*.json' | Sort-Object Name | ForEach-Object {
@@ -150,7 +157,7 @@ if ($List -or -not $Suite) {
 $def = $suites | Where-Object Name -EQ $Suite
 if (-not $def) { Write-Host "No suite '$Suite'. Known: $(($suites.Name) -join ', ')" -ForegroundColor Red; exit 1 }
 
-$steps = @($def.Steps | Where-Object { (-not $Only -or $_.id -in $Only) -and ($_.id -notin $Skip) })
+$steps = @($def.Steps | Where-Object { (-not $Only -or $_.id -in $Only) -and ($_.id -notin $Skip) -and -not ($NoQuality -and $_.quality) })
 foreach ($id in @($Only) + @($Skip)) {
     if ($id -and $id -notin $def.Steps.id) { Write-Host "Suite '$Suite' has no step '$id'. Steps: $(($def.Steps.id) -join ', ')" -ForegroundColor Red; exit 1 }
 }
@@ -265,7 +272,9 @@ finally {
 
 # ------------------------------------------------------------------- summary
 
-$records = @($allRecords | ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } | Where-Object { $_ -and $_.kind -ne 'canary' })
+$allParsed = @($allRecords | ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } | Where-Object { $_ -and $_.kind -ne 'canary' })
+$records = @($allParsed | Where-Object { $_.kind -ne 'quality' })
+$qualityRows = @(Get-AtlasQualityRows -Records @($allParsed | Where-Object { $_.kind -eq 'quality' }))
 $md = [System.Collections.Generic.List[string]]::new()
 $md.Add("# $runId")
 $md.Add('')
@@ -291,6 +300,16 @@ if ($records.Count) {
     foreach ($r in ($records | Sort-Object model, compute, @{ Expression = { [int]$_.promptTokens } })) {
         $md.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} |' -f $r.model, $r.compute, (& $f $r.promptTokens '{0}'),
             (& $f $r.prefillTps '{0:N0}'), (& $f $r.firstTokenS '{0:N2}'), (& $f $r.tokPerSec '{0:N1}'), (& $f $r.n '{0}')))
+    }
+}
+if ($qualityRows.Count) {
+    $md.Add('')
+    $md.Add('Output quality (answers checked against the right ones; SameAsCpu is answers identical to the CPU, short and long-context):')
+    $md.Add('')
+    $md.Add('| Model | Variant | Short | Tools | LongContext | SameAsCpu | Decode tok/s |')
+    $md.Add('| --- | --- | --- | --- | --- | --- | --- |')
+    foreach ($q in $qualityRows) {
+        $md.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6}{7} |' -f ($q.Model -replace '^.*/', ''), $q.Variant, $q.Short, $q.Tools, $q.LongContext, $q.SameAsCpu, $q.Decode, $(if (-not $q.Valid) { ' (invalid)' } else { '' })))
     }
 }
 $md | Set-Content (Join-Path $runDir 'summary.md') -Encoding utf8

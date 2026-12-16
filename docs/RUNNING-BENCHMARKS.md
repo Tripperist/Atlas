@@ -136,6 +136,7 @@ script's own documentation.
 | [`Invoke-BenchCanary`](#invoke-benchcanary) | Is the machine in its normal state? | about a minute | yes (kind `canary`) |
 | [`Invoke-BenchPlacement`](#invoke-benchplacement) | Does the compute-unit flag change where the work runs? | minutes | no |
 | [`Invoke-BenchToolCalling`](#invoke-benchtoolcalling) | Does a Foundry model call tools, and stay on the NPU doing so? | a couple of minutes | no |
+| [`Invoke-BenchQuality`](#invoke-benchquality) | Are the NPU's answers still right, not only fast? | about 5 min | yes (kind `quality`) |
 | [`Invoke-BenchSuite`](#5-suites-running-several-at-once) | Run a named set of the above | 2 to about 40 min | via its steps |
 | [`Compare-BenchStacks`](#8-comparing-two-stacks) | What moved between two stacks? | seconds | reads it |
 | [`Export-BenchResults`](#publishing-the-results) | Which figures does the repository publish, and are the tables up to date? | seconds | reads it |
@@ -323,6 +324,39 @@ Drives three conditions for a fixed window each: a length-matched plain control,
 and `tool_choice=required`, with NPU utilization sampled throughout. Exits non-zero if the model
 does not return tool calls. It prints the result; it does not write to the history.
 
+### Invoke-BenchQuality
+
+**Question:** after a runtime update, are the answers still right? A speed benchmark cannot tell: GenieX v0.13.0
+made W8A8 the default Hexagon matmul, which about doubled NPU prefill and changed the arithmetic behind it.
+
+```powershell
+.\Scripts\Invoke-BenchQuality.ps1                                              # Qwen3-4B, cpu and npu
+.\Scripts\Invoke-BenchQuality.ps1 -Model qwen3-4b, qwen3-1.7b -Variant cpu, npu, npu-fp16 -Determinism
+.\Scripts\Invoke-BenchQuality.ps1 -NoLongContext                               # the short prompts only
+```
+
+About 5 minutes on AC for the default (an estimate from longer AC runs; the same 60 generations took 9.4 minutes on
+battery, where the CPU is slower, and the script refuses on battery unless `-AllowBattery`).
+
+It feeds `geniex infer` 22 short prompts (arithmetic, facts, output format, code reading, five tool-call
+proposals) and 8 questions about one synthetic ~2,300-token document, greedy, on the CPU (the reference) and the
+NPU, and scores each answer against the right one. It reports checks passed, how many answers are identical to the
+CPU's, and which prompts a variant got right or wrong against the CPU. `npu-fp16` adds the Hexagon FP16 setting that
+was the default before v0.13.0, to tell a change in precision from a change in the runtime.
+
+- **It writes one record of kind `quality` per model and variant**, with no speed figure, so it never reaches a
+  throughput table or the published export. `Compare-BenchStacks.ps1` shows checks passed on two stacks in a table
+  of its own, and says `prompt set differs` instead of calling a change when the prompts were edited.
+- **The raw answers** of every run are kept in `.atlas-local/benchmarks/quality/<time>/results.jsonl`. Read them
+  before believing a changed count: a wording change late in a long answer is not a wrong answer.
+- **A run with a crashed or unreadable generation** is written invalid, with the reason, and a run in which nothing
+  could be read fails (exit 1): GenieX's output format may have changed. Exit 4 means GenieX, the model or Python is
+  missing, which a suite reports as skipped.
+- **It is a step of `stack-compare`.** Leave it out with `-NoQuality` or `-Skip npu-quality`; see
+  [suites](#5-suites-running-several-at-once).
+- The prompts, the scoring and what a clean result does and does not show are in
+  [`evals/npu-quality/`](../evals/npu-quality/README.md).
+
 ### Mark-BenchInvalid
 
 ```powershell
@@ -354,7 +388,7 @@ Committing it means "the stack-compare numbers" is a command, not a recollection
 | Suite | For | About |
 | --- | --- | --- |
 | `smoke` | Proving the harnesses run end to end on small models | 2 min |
-| `stack-compare` | After a stack change: the prefill matrix, short-prompt decode, the llama.cpp control, ONNX Runtime GenAI | about 10 min (measured) |
+| `stack-compare` | After a stack change: the prefill matrix, short-prompt decode, the llama.cpp control, ONNX Runtime GenAI, and the output-quality check | about 10 min (measured) plus about 5 for the quality step; `-NoQuality` leaves it out |
 | `runtimes` | GenieX, Foundry and ONNX Runtime GenAI side by side at 512 tokens | about 13 min (the Foundry step is a guess) |
 | `longctx` | Prefill and decode from 512 to 6,784 tokens: GenieX 30B, Foundry 7B | about 40 min (the 30B step took 7; the Foundry steps are guesses) |
 | `ort` | ONNX Runtime GenAI from Python and C#, after an `onnxruntime` package change | about 4 min (measured) |
@@ -373,7 +407,8 @@ pwsh -Command "& .\Scripts\Invoke-BenchSuite.ps1 -Suite longctx -Skip foundry-7b
 - **Each step runs in its own process.** A failed step is reported and the rest still run
   (`-StopOnError` stops). A step that exits 4 (a prerequisite is missing, such as the llama.cpp build)
   is reported as skipped.
-- **`-Only` and `-Skip`** select steps by id (`-DryRun` lists them).
+- **`-Only` and `-Skip`** select steps by id (`-DryRun` lists them). **`-NoQuality`** leaves out the output-quality
+  step (the steps a manifest marks `"quality": true`); `-Skip npu-quality` does the same for that one step.
 - **The run folder**, `.atlas-local/benchmarks/runs/<time>-<suite>/`, holds `suite.json` (the manifest
   as run, the stack, the code revision, the conditions), `steps.json`, `canary.json`, `records.jsonl`,
   a log per step and **`summary.md`**, the table to read first. The records also go to the history,
@@ -412,7 +447,7 @@ and local to the machine, written by the scripts and never edited except by
   revision (`+dirty` if the scripts had uncommitted changes), the harness and its version.
 - **Under what:** `onAcPower`, the power scheme and the other conditions, the order the units were run in,
   the prompt's SHA256 where there is one.
-- **`kind`:** `benchmark`, `control`, `canary` or `smoke`; **`valid`**, false for a record known not to be
+- **`kind`:** `benchmark`, `control`, `canary`, `smoke` or `quality` (answers checked, not speeds); **`valid`**, false for a record known not to be
   comparable; **`suiteRun`**, the run folder it came from.
 
 ```powershell
@@ -480,6 +515,9 @@ the figure on each, the change, and a verdict. The rules:
   the output says so in capitals: read nothing else as the software.
 - **It says what it could not compare:** cells on one stack only are counted, not listed. `-All` lists the
   `same` rows too, `-IncludeBattery` admits battery records (marked), `-PassThru` returns the rows as objects.
+- **Output quality** has its own table below the speeds: checks passed on each stack for the models both were
+  checked on (`Invoke-BenchQuality.ps1`), with `better`, `worse`, `same`, or `prompt set differs`. A `worse` is a
+  reason to read the raw answers, not a verdict.
 - **The `Power` column** shows each side's power state: `AC`, `battery`, or `?` (not recorded, true of every
   record before the conditions check).
 
@@ -502,9 +540,12 @@ What worked for the Adreno driver update (see
 4. **Run `stack-compare` on the new stack with `-IgnoreCanary`** (the canary aborts a suite below 60 % of its
    reference, which is the result you are measuring), then **roll back, run it again, and update again if you
    can**: new, old, new rules out a drift in the machine.
-5. **Compare** with `Compare-BenchStacks.ps1 -From <old> -To <new>`. For a GPU driver, read the GPU control rows
+5. **For a runtime update that could change the arithmetic** (a GenieX release, an `onnxruntime` or QNN package),
+   read the output-quality table too: `stack-compare` includes it, or run `Invoke-BenchQuality.ps1` on its own.
+   Faster answers that are no longer right are not an improvement.
+6. **Compare** with `Compare-BenchStacks.ps1 -From <old> -To <new>`. For a GPU driver, read the GPU control rows
    as the result and the CPU and NPU rows as the controls; the headline "A control moved" is about the GPU here.
-6. **Do not `-Accept` or run `Export-BenchResults.ps1`** until you know whether the new stack is the one to
+7. **Do not `-Accept` or run `Export-BenchResults.ps1`** until you know whether the new stack is the one to
    publish: the export takes the latest AC session of each cell.
 
 ## 9. Reading a result: what to trust
