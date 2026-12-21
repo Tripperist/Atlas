@@ -8,17 +8,17 @@ Everything runs from the repository root on the Snapdragon X2 Elite machine, in 
 
 > **Status (2026-12-16): what has actually been run.**
 >
-> - **Run:** `geniex serve` with `unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0` on the CPU (v0.13.0), called
->   directly with scripted requests: tool calls (single, dependent chain, `tool_choice: required`, streamed) work and
->   a repeated prompt prefix is reused. The logging proxy against that server and against a small model, and its
->   offline tests (`src/setup/test_openai_logging_proxy.py`).
-> - **Not run:** a real editor session. The VS Code settings below come from the
->   [VS Code documentation](https://code.visualstudio.com/docs/agent-customization/model-providers), not from a
->   working setup here. Treat the field names as likely, not verified, until the proxy log shows a Copilot request
->   arriving and being answered. Visual Studio 2026 is not covered: whether it accepts an arbitrary OpenAI-compatible
->   URL was not confirmed.
-> - **Measurements below** (`Prompt-processing speed`) come from one battery-powered session and are not in the
->   benchmark history.
+> - **Run, scripted:** `geniex serve` with `unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0` on the CPU (v0.13.0),
+>   called directly: tool calls (single, dependent chain, `tool_choice: required`, streamed) work and a repeated
+>   prompt prefix is reused. The logging proxy against that server and a small model, and its offline tests
+>   (`src/setup/test_openai_logging_proxy.py`).
+> - **Run, in VS Code:** one real Agent-mode session through the proxy. The Custom Endpoint entry in section 4 was
+>   accepted (it had no `apiKey` line), VS Code sent chat requests with 97 tools, and the server answered with
+>   structured tool calls (`run_in_terminal`). The figures in [section 7](#7-what-to-expect) come from that session.
+> - **Not run:** Visual Studio 2026 (whether it accepts an arbitrary OpenAI-compatible URL was not confirmed); the
+>   NPU (`--compute npu`) through an editor; any model other than the 30B coder model.
+> - **Measurements below** come from one battery-powered session (power state not recorded by the proxy) and are not in
+>   the benchmark history.
 
 **Contents**
 
@@ -134,8 +134,9 @@ curl.exe http://127.0.0.1:18182/v1/models
 
    The file is an array of providers; the wizard in steps 1 to 4 creates the entry and leaves `id` and `name` empty, so fill
    them in. `id` must be the model id exactly as `/v1/models` lists it, and `vision` is `false` because this model reads
-   text only. The wizard may keep the API key in VS Code's own secret storage rather than in this file; if requests fail
-   with an authentication error, add `"apiKey": "local"` to the provider. The field names are taken from the VS Code documentation's example, which is for another provider; the
+   text only. This entry, without an `apiKey` line, was accepted and answered in the 2026-12-16 session. The wizard may keep the
+   key in VS Code's own secret storage; if requests ever fail with an authentication error, add `"apiKey": "local"` to
+   the provider. The field names are taken from the VS Code documentation's example, which is for another provider; the
    documentation says to give the full URL including the API path. `maxInputTokens` stays under the server's
    `--nctx` of 32768 so that the prompt and the reply fit.
 6. Save, restart VS Code if the model does not appear, and pick it in the chat model picker. Use **Agent** mode for
@@ -191,21 +192,53 @@ Or press Ctrl+C in each terminal. The model unloads with the server.
 
 ## 7. What to expect
 
+### From scripted requests
+
 Measured on this machine with the 30B coder model on the CPU, on battery (one session, not in the benchmark
 history, so read the figures as indicative):
 
 | | Result |
 | --- | --- |
 | First request | About 30 s extra to load the model. |
-| Prompt processing | A 7,403-token prompt took 113 s, about 65 tok/s. An editor's first agent request is this large. |
-| The same prefix again | A follow-up that shared the prefix took 7.1 s: the server reuses the cached prefix, so only the first request of a session is slow. |
+| Prompt processing | A 7,403-token prompt took 113 s, about 65 tok/s. |
+| The same prefix again | A follow-up that shared the prefix took 7.1 s: the server reuses the cached prefix. |
 | Text replies | Stream as they are generated; the first token arrived in 0.6 s on a short prompt. |
 | Tool calls | Arrive as structured `tool_calls` with `finish_reason: tool_calls`, in two chunks once generation ends (not token by token). `tool_choice: required` works. |
 | Dependent tool chains | The 30B chained correctly (look up the city, then call the weather tool for it) but, without a "stop once you have the answer" instruction, re-called a tool 3 to 4 times in the same reply. The 4B model guessed the second call's argument instead of waiting for the first result. |
 
-Not measured here: the NPU through `geniex serve` for an editor. A QAIRT bundle's context is fixed at 4096 tokens in
-its `genie_config.json`, less than an agent's first prompt; the GGUF models on the NPU use the llama.cpp path,
-where `--nctx` applies.
+### From a real Agent-mode session in VS Code
+
+The same model and server, the prompt "create a hello world sample in .net c#", with every tool VS Code offered
+enabled (97 tools, including those from MCP servers), recorded by the proxy:
+
+| Request | Prompt tokens | Time | Result |
+| --- | --- | --- | --- |
+| 1: the prompt | **28,895** (97 tools, 116,308 characters of schema; the messages were 1,632 characters) | 1,327 s: 1,195 s before the first byte, then 132 s for 105 generated tokens | tool call `run_in_terminal` |
+| 2: after the command was approved | 29,023, of which 28,928 came from the cache | 118 s for 90 generated tokens | tool call `run_in_terminal` |
+| 3: a request without tools, apparently VS Code's own | 1,419 | 70 s for 953 generated tokens | text |
+
+What this shows:
+
+- **The tool definitions are almost the whole prompt.** About 28,000 of the 28,895 tokens were the 97 tools. Your
+  words were a few hundred.
+- **Reading a prompt this large ran at about 24 tok/s** (28,895 tokens in 1,195 s), against about 65 tok/s at 7,400 tokens.
+- **Writing is slow at this depth.** About 0.8 tok/s with 29k tokens of context (105 tokens in 132 s; 90 in 106 s on the
+  next request), against about 17 tok/s on request 3 at 1.4k tokens. So a cached prefix saves the reading but each
+  agent step still took about two minutes.
+- **Context depth, not the model, is the cost.** Fewer tools is the first thing to try, see below.
+
+Not measured here: the same session with fewer tools, with the 30B on the NPU, or with another model. Not measured
+either: the NPU through `geniex serve` for an editor. A QAIRT bundle's context is fixed at 4096 tokens in its
+`genie_config.json`, less than an agent's first prompt; the GGUF models on the NPU use the llama.cpp path, where
+`--nctx` applies.
+
+### Send fewer tools
+
+In the chat input, VS Code has a tools picker (look for the tools or sliders icon beside the model picker; its name
+may differ by version) where MCP servers and extension tools can be switched off. At the measured average of about
+300 tokens per tool, keeping about ten tools should bring the prompt to a few thousand tokens. That is an estimate: after
+changing the selection, send a prompt and read `tools=` and `bytes=` on the proxy's arrival line, or `usage.prompt_tokens`
+in the log, to see what it became.
 
 ## 8. Privacy
 
@@ -227,7 +260,7 @@ characters per message, and everything with `--full`.
 | "SoX is not installed, some features may not work" at server start | Harmless for a text server: SoX is only for audio features. |
 | `502` with "proxy could not reach the server" | `geniex serve` is not running on the `--upstream` address. |
 | `404` | The `url` is missing the API path. It must end in `/chat/completions`. |
-| The first reply takes minutes | Prompt processing of the editor's first, large request on the CPU. Watch the proxy console for the request; later requests reuse the cached prefix. |
+| The first reply takes minutes (or tens of minutes) | Prompt processing of the editor's first, large request on the CPU. Watch the proxy console for the `->` line: `tools=` and `bytes=` show how large it is. 97 tools made a 28,895-token prompt that took 22 minutes ([section 7](#7-what-to-expect)). Switch off tools you do not need. Later requests reuse the cached prefix, but writing stays slow while the context is large. |
 | The reply is empty | An identical request sent twice may return an empty reply on some GenieX versions ([qualcomm/GenieX#1554](https://github.com/qualcomm/GenieX/issues/1554)); change the prompt. |
 | Agent mode does not call tools | `toolCalling` is not `true`, or the model chosen cannot call tools. The record's `request.tools.count` shows whether tools were sent. |
 | The model keeps calling the same tool | See the system-prompt note in [section 4](#4-configure-vs-code). |
