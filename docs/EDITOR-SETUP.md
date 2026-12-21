@@ -15,10 +15,13 @@ Everything runs from the repository root on the Snapdragon X2 Elite machine, in 
 > - **Run, in VS Code:** one real Agent-mode session through the proxy. The Custom Endpoint entry in section 4 was
 >   accepted (it had no `apiKey` line), VS Code sent chat requests with 97 tools, and the server answered with
 >   structured tool calls (`run_in_terminal`). The figures in [section 7](#7-what-to-expect) come from that session.
+> - **Run, scripted, on the NPU (2026-12-21):** the same model with `--compute npu` on AC power: a cold start, a
+>   short-context decode, a 28,470-token prompt with two tools, and a follow-up that shares the prompt
+>   ([section 7](#the-same-model-on-the-npu-scripted-2026-12-21)). Not run through an editor.
 > - **Not run:** Visual Studio 2026 (whether it accepts an arbitrary OpenAI-compatible URL was not confirmed); the
->   NPU (`--compute npu`) through an editor; any model other than the 30B coder model.
-> - **Measurements below** come from one battery-powered session (power state not recorded by the proxy) and are not in
->   the benchmark history.
+>   NPU server behind VS Code; any model other than the 30B coder model.
+> - **Measurements below** are single sessions, not in the benchmark history. The CPU figures come from a
+>   session that was probably on battery (the proxy does not record power state); the NPU figures were taken on AC.
 
 **Contents**
 
@@ -61,11 +64,22 @@ geniex serve --compute cpu --model "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4
 
 | Flag | Why |
 | --- | --- |
-| `--compute cpu` | The measured choice for this model while the Adreno OpenCL regression is unexplained ([write-up](ADRENO-DRIVER-32.0.181.0.md)). The GPU path is the same llama.cpp OpenCL backend and is slow on driver 32.0.181.0. |
+| `--compute cpu` or `npu` | Not `gpu`: the GPU path is the llama.cpp OpenCL backend, which is slow on driver 32.0.181.0 ([write-up](ADRENO-DRIVER-32.0.181.0.md)). The NPU was much faster than the CPU in the scripted test, see [section 7](#the-same-model-on-the-npu-scripted-2026-12-21). The flag applies to every model the server loads. |
 | `--nctx 32768` | The default is 4096, far too small for an editor: an agent's first request carries the system prompt and the tool definitions, thousands of tokens before your question. |
 | `--think=false` | No reasoning block in replies, which editors do not expect. |
 | `--keepalive 3600` | Keeps the model loaded for an hour of idle time, so only the first request pays the load (about 30 s for this model). |
 | `--skip-update` | Do not check for a newer GenieX at start. |
+
+That is the command the VS Code session in [section 7](#7-what-to-expect) used. **On the NPU the same model was far
+faster in a scripted test** (about 1 minute for a 28k-token prompt against 20 minutes); to use it, change only
+`--compute`:
+
+```powershell
+geniex serve --compute npu --model "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0" --nctx 32768 --think=false --keepalive 3600 --skip-update
+```
+
+The VS Code entry does not change. This NPU server has not yet been tried behind VS Code. Stop any other `geniex serve`
+first: two copies of the 30B do not both fit comfortably (the CPU server's working set was 37 GB).
 
 It listens on `127.0.0.1:18181`. Check it:
 
@@ -73,8 +87,8 @@ It listens on `127.0.0.1:18181`. Check it:
 curl.exe http://127.0.0.1:18181/v1/models
 ```
 
-Do not run an NPU benchmark while `geniex serve` is up: a running server holds QNN graphs, even with no model
-loaded, and the NPU run fails with `QNN_GRAPH_ERROR_INVALID_HANDLE` ([troubleshooting](../README.md#12-troubleshooting)).
+Do not run an NPU benchmark while `geniex serve` is up (and an NPU server holds the NPU for as long as it runs): a running
+server holds QNN graphs, even with no model loaded, and the NPU run fails with `QNN_GRAPH_ERROR_INVALID_HANDLE` ([troubleshooting](../README.md#12-troubleshooting)).
 
 ## 3. Start the logging proxy
 
@@ -225,16 +239,46 @@ What this shows:
 - **Writing is slow at this depth.** About 0.8 tok/s with 29k tokens of context (105 tokens in 132 s; 90 in 106 s on the
   next request), against about 17 tok/s on request 3 at 1.4k tokens. So a cached prefix saves the reading but each
   agent step still took about two minutes.
-- **Context depth, not the model, is the cost.** Fewer tools is the first thing to try, see below.
+- **Context depth, not the model, is the cost on the CPU.** Fewer tools is the first thing to try, see below.
 
-Not measured here: the same session with fewer tools, with the 30B on the NPU, or with another model. Not measured
-either: the NPU through `geniex serve` for an editor. A QAIRT bundle's context is fixed at 4096 tokens in its
-`genie_config.json`, less than an agent's first prompt; the GGUF models on the NPU use the llama.cpp path, where
-`--nctx` applies.
+### The same model on the NPU (scripted, 2026-12-21)
+
+The same model and context (`--nctx 32768`) with `--compute npu`, on AC power (80 % charge, Windows "Balanced" power
+scheme), GenieX v0.13.0, alone on the machine. A separate server on port 18183, called directly with streamed
+requests at temperature 0, not through VS Code. The long prompt was a synthetic document (20 files, 136,524 characters,
+a seeded filler with one access code hidden in it) plus two tools, asking for a `record_answer` call:
+
+| | CPU, VS Code session (battery) | NPU, scripted (AC) |
+| --- | --- | --- |
+| Cold start: the first request, including the model load | about 30 s | **27 s** |
+| Writing speed on a short prompt | about 17 tok/s (1.4k context) | **35.5 tok/s** |
+| A prompt of about 28.5k tokens: time to the first byte | 1,195 s (about 24 tok/s) | **62 s (about 459 tok/s)** |
+| Writing speed at about 28.5k tokens of context | about 0.8 tok/s | **7.2 tok/s** |
+| A follow-up sharing the prompt (28,606 of 28,640 tokens cached) | 118 s | **3.7 s** |
+
+- **The NPU did the work.** The server log names the device `HTP0` with `n_ctx=32768`, `n_batch=2048` and `n_ubatch=1024`.
+  The engine counters showed the NPU adapter's compute engine busy and the Adreno 3D engine at 5 % at most. The
+  sampler caught only 3 NPU samples, so read this as confirmation, not a utilization figure.
+- **Prefill did not fall with depth here.** 459 tok/s at 28.5k tokens, in line with the 430 to 500 tok/s measured on the
+  same model at 512 to 6,784 tokens on GenieX v0.9.0 ([BENCHMARKS](BENCHMARKS.md)). The 4B model's NPU prefill fell
+  from 2,021 to 590 tok/s between 8k and 32k, so that behaviour is not general.
+- **The answers were right.** The tool call carried the hidden code (`KESTREL-58`) and the follow-up restated it.
+- **The server's own log agrees:** `prompt_tok_s=458.9`, `decode_tok_s=7.26` for the long request.
+
+Caveats: one run, one prompt. The prompt had two tools, not VS Code's 97, so the token count matches but the tool-schema
+text does not. The CPU column is from a different session, probably on battery, so the ratios mix power states (the gap is
+far larger than that effect, but the exact ratios are not clean). The writing speed is `(completion tokens - 1) /
+(total time - time to first byte)`. The test script is not in the repository. Not measured: the NPU behind VS Code, a
+longer context than 32k, memory use, or this server with the real 97-tool request.
+
+Not measured on the CPU: the same VS Code session with fewer tools, or another model. A QAIRT bundle's context is fixed
+at 4096 tokens in its `genie_config.json`, less than an agent's first prompt; the GGUF models on the NPU use the llama.cpp
+path, where `--nctx` applies.
 
 ### Send fewer tools
 
-In the chat input, VS Code has a tools picker (look for the tools or sliders icon beside the model picker; its name
+On the CPU this matters most. On the NPU the same 28.5k-token prompt took about a minute, so it matters less, but it
+has not been measured with the real tool list. In the chat input, VS Code has a tools picker (look for the tools or sliders icon beside the model picker; its name
 may differ by version) where MCP servers and extension tools can be switched off. At the measured average of about
 300 tokens per tool, keeping about ten tools should bring the prompt to a few thousand tokens. That is an estimate: after
 changing the selection, send a prompt and read `tools=` and `bytes=` on the proxy's arrival line, or `usage.prompt_tokens`
