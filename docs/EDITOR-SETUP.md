@@ -259,9 +259,11 @@ a seeded filler with one access code hidden in it) plus two tools, asking for a 
 - **The NPU did the work.** The server log names the device `HTP0` with `n_ctx=32768`, `n_batch=2048` and `n_ubatch=1024`.
   The engine counters showed the NPU adapter's compute engine busy and the Adreno 3D engine at 5 % at most. The
   sampler caught only 3 NPU samples, so read this as confirmation, not a utilization figure.
-- **Prefill did not fall with depth here.** 459 tok/s at 28.5k tokens, in line with the 430 to 500 tok/s measured on the
-  same model at 512 to 6,784 tokens on GenieX v0.9.0 ([BENCHMARKS](BENCHMARKS.md)). The 4B model's NPU prefill fell
-  from 2,021 to 590 tok/s between 8k and 32k, so that behaviour is not general.
+- **Prefill falls with depth, by about half.** 459 tok/s at 28.5k tokens here, against 917 tok/s on a 512-token prompt
+  (`geniex-bench`, the same model and GenieX version, 2026-12-22,
+  [data sheet](data/adreno-driver-32.0.181.0.md#adreno-3201871-2026-12-22)). The two runs differ in context size and NPU
+  driver, so read the ratio as approximate. The 4B model's NPU prefill fell further, from 2,021 to 590 tok/s between 8k
+  and 32k.
 - **The answers were right.** The tool call carried the hidden code (`KESTREL-58`) and the follow-up restated it.
 - **The server's own log agrees:** `prompt_tok_s=458.9`, `decode_tok_s=7.26` for the long request.
 
