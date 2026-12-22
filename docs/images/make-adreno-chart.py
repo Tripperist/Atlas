@@ -2,9 +2,9 @@
 
     python docs/images/make-adreno-chart.py
 
-Figures are from docs/data/adreno-driver-32.0.181.0.md (stack-compare runs of 2026-10-29, same software, only
-the Adreno driver differs). Drawn with Pillow; the two series colours are slots 1 and 2 of the reference palette,
-which pass the validator (CVD delta E 24.7, normal-vision 33.6) on the light surface used here.
+Figures are from docs/data/adreno-driver-32.0.181.0.md: the stack-compare runs of 2026-10-29 (32.0.172.2 and 32.0.181.0)
+and of 2026-12-22 (32.0.187.1). Drawn with Pillow; the three series colours pass the palette validator on a light
+surface (worst CVD delta E 11.6, normal-vision 28.4); aqua is below 3:1 contrast, so every bar is labelled.
 """
 
 from pathlib import Path
@@ -21,8 +21,8 @@ INK2 = "#52514e"
 MUTED = "#8c8b86"
 GRID = "#e6e5e1"
 BEFORE = "#2a78d6"   # categorical slot 1
-AFTER = "#eb6834"    # categorical slot 2
-NEUTRAL = "#a9a8a2"
+BROKEN = "#eb6834"   # categorical slot 2
+FIXED = "#00b894"    # categorical slot 3; below 3:1 on this surface, so every bar carries its value
 MINUS = "\u2212"
 
 W, H = 1600, 930
@@ -39,85 +39,64 @@ def text(xy, s, size, fill=INK, bold=False, anchor="la"):
 
 
 # --------------------------------------------------------------- header
-text((60, 40), "New Adreno driver: GPU (OpenCL) text generation down 69 to 87 %", 42, INK, True)
-text((60, 100), "Snapdragon X2 Elite  \u00b7  llama.cpp on the GPU (OpenCL)  \u00b7  same laptop, same software, on AC power", 24, INK2)
-text((60, 134), "Tokens per second while the model writes its reply (text generation). Higher is better.", 24, INK2)
+text((60, 40), "Adreno 32.0.187.1 fixes the GPU (OpenCL) slowdown", 42, INK, True)
+text((60, 100), "Snapdragon X2 Elite  \u00b7  llama.cpp on the GPU (OpenCL)  \u00b7  one laptop, on AC power  \u00b7  three driver versions", 24, INK2)
+text((60, 134), "Tokens per second. Higher is better.", 24, INK2)
 
 # legend
-d.rounded_rectangle((60, 184, 84, 208), 4, fill=BEFORE)
-text((96, 184), "Driver 32.0.172.2 (before)", 24, INK)
-d.rounded_rectangle((420, 184, 444, 208), 4, fill=AFTER)
-text((456, 184), "Driver 32.0.181.0 (after)", 24, INK)
+for lx, col, label in ((60, BEFORE, "32.0.172.2 (before)"), (380, BROKEN, "32.0.181.0 (slow)"), (680, FIXED, "32.0.187.1 (fixed)")):
+    d.rounded_rectangle((lx, 184, lx + 24, 208), 4, fill=col)
+    text((lx + 36, 184), label, 24, INK)
 
-# --------------------------------------------------------------- left panel: grouped bars
-groups = [
-    ("Qwen3 0.6B", "stock llama.cpp", 98.1, 12.8),
-    ("Qwen3 4B", "GenieX's llama.cpp", 29.5, 9.0),
-    ("Qwen3-Coder 30B", "stock llama.cpp", 26.8, 5.9),
-]
-x0, x1 = 120, 930
-base, per = 740, 4.4          # baseline y; pixels per tok/s
-gw = (x1 - x0) / len(groups)
-bw, gap = 96, 8
+base = 740                     # baseline y, shared by both panels
 
-for v in (0, 25, 50, 75, 100):
-    y = base - v * per
-    d.line((x0 - 10, y, x1, y), fill=GRID if v else MUTED, width=2 if v == 0 else 1)
-    text((x0 - 18, y), str(v), 20, MUTED, anchor="rm")
 
-for i, (name, build, b, a) in enumerate(groups):
-    cx = x0 + gw * (i + 0.5)
-    for j, (val, col) in enumerate(((b, BEFORE), (a, AFTER))):
-        left = cx - bw - gap / 2 if j == 0 else cx + gap / 2
+def bars(cx, values, bw, gap, per):
+    """Three bars centred on cx, in driver order, each with its value on top."""
+    for j, (val, col) in enumerate(zip(values, (BEFORE, BROKEN, FIXED))):
+        left = cx - 1.5 * bw - gap + j * (bw + gap)
         top = base - val * per
         d.rounded_rectangle((left, top, left + bw, base), 4, fill=col)
         d.rectangle((left, base - 4, left + bw, base), fill=col)   # square the baseline end
-        text((left + bw / 2, top - 8), f"{val:.1f}", 26, INK, True, anchor="ms")
-    change = (a - b) / b * 100
-    text((cx, 262), f"{MINUS}{abs(change):.0f} %", 34, INK, True, anchor="ms")
+        text((left + bw / 2, top - 8), f"{val:.1f}" if val < 100 else f"{val:.0f}", 24, INK, True, anchor="ms")
+
+
+def grid(x0, x1, ticks, per):
+    for v in ticks:
+        y = base - v * per
+        d.line((x0, y, x1, y), fill=GRID if v else MUTED, width=2 if v == 0 else 1)
+        text((x0 - 8, y), str(v), 20, MUTED, anchor="rm")
+
+
+# --------------------------------------------------------------- left panel: text generation
+text((60, 246), "Text generation (while the model writes)", 26, INK, True)
+groups = [
+    ("Qwen3 0.6B", "stock llama.cpp", (98.1, 12.8, 95.2)),
+    ("Qwen3 4B", "GenieX's llama.cpp", (29.5, 9.0, 27.9)),
+    ("Qwen3-Coder 30B", "stock llama.cpp", (26.8, 5.9, 26.6)),
+]
+x0, x1 = 120, 1030
+gw = (x1 - x0) / len(groups)
+grid(x0 - 10, x1, (0, 25, 50, 75, 100), 4.0)
+for i, (name, build, values) in enumerate(groups):
+    cx = x0 + gw * (i + 0.5)
+    bars(cx, values, 80, 8, 4.0)
     text((cx, base + 14), name, 26, INK, True, anchor="ma")
     text((cx, base + 46), build, 20, MUTED, anchor="ma")
 
-# --------------------------------------------------------------- right panel: change on everything else
-rx0, rx1 = 1010, 1540
-text((rx0, 222), "Change after the update,", 26, INK, True)
-text((rx0, 252), "by what was measured", 26, INK, True)
-lo, hi = -100, 20
-sx = (rx1 - rx0) / (hi - lo)
-
-
-def xof(p):
-    return rx0 + (p - lo) * sx
-
-
-rows = [
-    ("GPU token generation, OpenCL", -87, -69, AFTER),
-    ("CPU token generation", 1, 4, NEUTRAL),
-    ("NPU token generation", -3, 2, NEUTRAL),
-    ("GPU via WebGPU (0.6B only)", -2, 3, NEUTRAL),
-]
-y = 318
-for label, a, b, col in rows:
-    rng = f"{MINUS}{abs(a)} to {MINUS}{abs(b)} %" if b < 0 else f"{(MINUS + str(abs(a))) if a < 0 else '+' + str(a)} to +{b} %"
-    text((rx0, y), label, 22, INK)
-    text((rx1, y), rng, 22, INK, True, anchor="ra")
-    # a bar from zero to the end of the range that is furthest from it, so the length is the change
-    ext = a if abs(a) >= abs(b) else b
-    left, right = xof(min(0, ext)), xof(max(0, ext))
-    if right - left < 8:
-        left, right = xof(0) - (4 if ext < 0 else 0), xof(0) + (0 if ext < 0 else 8)
-    d.rounded_rectangle((left, y + 38, right, y + 62), 4, fill=col)
-    d.line((xof(0), y + 32, xof(0), y + 68), fill=MUTED, width=2)   # zero, drawn only beside the bar
-    y += 104
-for p in (-100, -50, 0):
-    lab = "0" if p == 0 else f"{MINUS}{abs(p)} %"
-    text((xof(p), y - 22), lab, 20, MUTED, anchor="ma")
+# --------------------------------------------------------------- right panel: prompt processing, its own scale
+rx0, rx1 = 1150, 1540
+text((1090, 246), "Prompt processing (while it reads)", 26, INK, True)
+grid(rx0 - 10, rx1, (0, 100, 200, 300), 400 / 300)
+bars((rx0 + rx1) / 2, (248.4, 68.2, 232.4), 90, 8, 400 / 300)
+text(((rx0 + rx1) / 2, base + 14), "Qwen3-Coder 30B", 26, INK, True, anchor="ma")
+text(((rx0 + rx1) / 2, base + 46), "stock llama.cpp", 20, MUTED, anchor="ma")
 
 # --------------------------------------------------------------- footnote
 foot = [
-    "Surface Laptop, Snapdragon X2 Elite (Adreno X2-85), Windows 11 ARM64, AC power. Same llama.cpp, same models, same OS and NPU driver: only the Adreno",
-    "driver changed, and it reproduced new, old, new. 0.6B and 30B: stock llama.cpp b10566; 4B: GenieX's build. Right panel: the range across the models and",
-    "runs measured; CPU, NPU and WebGPU did not move. GPU prompt processing was unchanged on the small models but fell 73 % on the 30B.",
+    "Surface Laptop, Snapdragon X2 Elite (Adreno X2-85), Windows 11 ARM64, AC power. 0.6B and 30B: stock llama.cpp b10566, the same build on all three drivers.",
+    "4B: GenieX's llama.cpp, v0.9.3 on the first two drivers and v0.13.0 on the third. 32.0.172.2 and 32.0.181.0 measured 2026-10-29 (new, old, new);",
+    "32.0.187.1 measured 2026-12-22, without a rollback; the NPU driver also differed that day. The two panels have different scales.",
 ]
 for i, line in enumerate(foot):
     text((60, 835 + i * 26), line, 19, INK2)
