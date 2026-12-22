@@ -502,6 +502,87 @@ Raw data: `.atlas-local/benchmarks/runs/20261222-075835-stack-compare`, the hist
 Not measured on 32.0.187.1: a rollback to 32.0.181.0 to confirm in both directions, WebGPU, the GenieX 0.6B and 1.7B,
 long prompts on the GPU, and the xmem setting.
 
+## GenieX 0.14.0 on Adreno 32.0.187.1 (2026-12-22)
+
+The same day, after `Scripts/Update-Workspace.ps1 -Apply`. Both drivers, the Windows build, stock llama.cpp b10566,
+ONNX Runtime 1.32.0, genai 0.20.0 and QNN 2.9.0 are as in the section above. The laptop was restarted at 09:30, between
+the two sets of runs.
+
+| | Stack `98b51baef475` | Stack `675f41f857e6` |
+| --- | --- | --- |
+| GenieX | v0.13.0 (llama.cpp `56354d9`, QAIRT 2.51) | v0.14.0 (llama.cpp `223a76a`, QAIRT 2.51) |
+| Python packages | | 9 updated, among them `onnx` 1.23.2 to 1.24.0 |
+
+Conditions: AC power, scheme Balanced, code `ceb2afd`, nothing else running at the start of each step except a Windows
+background download using about 0.9 cores when the output-quality step started. The canary was `ok` before the suite
+and `warn` after it (GPU prefill 65 % of its reference, then 75 % at the end of the extra runs). GPU decode stayed at
+98 to 101 %. The GPU prefill readings are from stock llama.cpp, which did not change, so read small GPU prefill
+differences here as noise.
+
+### Stock llama.cpp, the chart's fourth series
+
+The same binary as in the other three columns. Mean of six rounds (two sessions of three).
+
+| Model, test | Mean | Range |
+| --- | --- | --- |
+| Qwen3-0.6B, `-p 256 -n 32`: GPU decode | 95.38 | 94.6 to 96.4 |
+| Qwen3-Coder-30B, `-p 512 -n 128`: GPU decode | 26.76 | 26.4 to 27.2 |
+| Qwen3-Coder-30B, `-p 512 -n 128`: GPU prefill | 233.7 | 200 to 259 |
+
+The 30B's GPU prefill gave 202, 225 and 200 in the suite and 259, 257 and 258 on the repeat.
+
+### GenieX 0.13.0 to 0.14.0
+
+`geniex-bench`, 512-token prompt, 128 generated, 3 repeats. Each figure is the mean of the medians of the sessions on
+that stack (1 to 3 sessions; tok/s).
+
+| Model, plugin, unit | Prefill 0.13.0 | Prefill 0.14.0 | Decode 0.13.0 | Decode 0.14.0 |
+| --- | --- | --- | --- | --- |
+| Qwen3-4B, llama.cpp, NPU | 4,325 | 4,437 | 34.1 | 43.9 |
+| Phi-4-mini, llama.cpp, NPU | 3,798 | 3,886 | 36.8 | 46.5 |
+| Qwen3-Coder-30B, llama.cpp, NPU | 917 | 811 (800, 821) | 34.0 | 40.6 |
+| Qwen3-4B, QAIRT, NPU | 2,544 | 2,728 | 37.4 | 33.7 |
+| Qwen3-4B, llama.cpp, GPU | 366 | 372 | 28.3 | 28.1 |
+| Qwen3-Coder-30B, llama.cpp, GPU | 284 | 379 (374, 384) | 32.2 | 32.2 |
+| Qwen3-Coder-30B, llama.cpp, CPU | 116 | 142 | 30.9 | 34.4 |
+
+The 30B's 0.13.0 figures are from one session each.
+
+`geniex infer`, 160-token short prompt, 3 runs per unit (decode tok/s, one session per stack):
+
+| Model | CPU | GPU | NPU |
+| --- | --- | --- | --- |
+| Qwen3-4B, 0.13.0 then 0.14.0 | 26.4, 33.7 | 30.3, 30.9 | 36.4, 47.0 |
+| Qwen3-Coder-30B, 0.13.0 then 0.14.0 | 35.8, 31.3 | 33.8, 33.6 | 37.3, 43.7 |
+
+NPU decode through llama.cpp is 19 to 29 % higher on 0.14.0. The restart is unlikely to be the reason: the 1.7B smoke
+test on the NPU read 79.7 tok/s after the restart on 0.13.0 and 97.1 after the update (one short run each). CPU figures
+on this machine vary too much between sessions to attribute. QAIRT decode has read 28 to 37 on earlier stacks.
+
+### Unchanged paths
+
+ONNX Runtime GenAI, Phi-4-mini-reasoning, NPU, 3 rounds: Python 18.9 tok/s decode (438 prefill), C# 19.3 (443). All six
+runs completed. Output quality (Qwen3-4B) passed as before: short prompts 18/22 on the CPU and 19/22 on the NPU, tool
+calls 5/5 and long context 8/8 on both; 20/22 short and 8/8 long answers identical between the two.
+
+### Commands
+
+```powershell
+.\Scripts\Invoke-BenchSuite.ps1 -Suite stack-compare
+.\Scripts\Invoke-BenchControl.ps1 -Model unsloth/Qwen3-0.6B-GGUF -PromptTokens 256 -GenTokens 32 -Rounds 3
+.\Scripts\Invoke-BenchControl.ps1 -Rounds 3
+.\Scripts\Invoke-BenchPrefill.ps1 -Matrix -PromptTokens 512 -Repeat 3
+.\Scripts\Invoke-BenchPrefill.ps1 -Model unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0 -Plugin llama_cpp -Device gpu,cpu,npu -PromptTokens 512 -Repeat 3 -CtxSize 4096
+.\Scripts\Invoke-BenchDecode.ps1 -Model unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0 -Compute gpu,cpu,npu -Repeat 3
+.\Scripts\Invoke-BenchCanary.ps1
+```
+
+Raw data: `.atlas-local/benchmarks/runs/20261222-095607-stack-compare`, the history records of stack `675f41f857e6`, and
+`.atlas-local/benchmarks/20261222-101958-*.csv`.
+
+Not measured on GenieX 0.14.0: the 0.6B and 1.7B through `geniex-bench`, long prompts, `geniex serve`, Foundry Local,
+and the stock llama.cpp NPU experiment, which was built against 0.13.0.
+
 ## Not measured
 
 - Output quality beyond the fixed set in the section above: no log-probabilities or perplexity, no context longer
