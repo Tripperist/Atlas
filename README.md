@@ -705,15 +705,16 @@ cmake --preset arm64-windows-snapdragon-release -B build-wos
 ```
 
 **The Hexagon backend is the catch.** Its HTP ops libraries must be included in
-a digitally signed `.cat` file, and the upstream documentation has you enable
-test signing (`bcdedit /set TESTSIGNING ON`) to run an unsigned build. That is
-a machine-wide security posture change, not a build flag.
+a digitally signed `.cat` file, and building them yourself means enabling test
+signing (`bcdedit /set TESTSIGNING ON`), a machine-wide security posture change.
 
-**This is the clearest argument for GenieX.** It ships a prebuilt, signed
-llama.cpp with working HTP support, so the NPU path costs an installer rather
-than a code-signing certificate and a reboot into test signing. If you only
-want the Adreno GPU, upstream llama.cpp with the OpenCL backend is a reasonable
-alternative with no such constraint.
+**There is a way around it if GenieX is installed.** GenieX ships Microsoft-signed
+HTP libraries, and the official llama.cpp release built from the same commit can
+run on the NPU with them, with no security setting changed. It is an experiment,
+not a supported setup: [docs/LLAMACPP-NPU.md](docs/LLAMACPP-NPU.md) has the steps
+and the comparison. For an ordinary install, GenieX is still the simple route to
+the NPU, and upstream llama.cpp with the OpenCL backend reaches the Adreno GPU
+with no such constraint.
 
 > **Ollama and LM Studio** are the usual follow-up question. Both build on
 > llama.cpp and ship Windows ARM64 builds, but reports through 2025–2026
@@ -1674,7 +1675,7 @@ Things measured but unresolved, or not yet measured. Resolved items move to the
 
 | Item | Status |
 | --- | --- |
-| **Upstream llama.cpp on the NPU** | The Hexagon backend needs signed HTP ops libraries and has you enable test signing machine-wide, so it was not attempted. The OpenCL/Adreno backend needs no such thing and *was* measured, as stock llama.cpp b10566 on the 30B coder model: GPU prefill 293 tok/s against GenieX's 299, decode about 20 % slower than GenieX's GPU path (see [BENCHMARKS](docs/BENCHMARKS.md#stock-llamacpp-on-the-same-file)). The Hexagon backend remains untested |
+| **Upstream llama.cpp on the NPU** | **Measured once, 2026-12-22**, without test signing, using GenieX's signed NPU libraries and its `ggml-hexagon.dll` with the official `b13041` release, the commit GenieX v0.13.0 is built on. At that commit stock was level with GenieX or ahead in most cells. Not tried: `llama-server` on the NPU, long prompts, a fully upstream Hexagon build. See [LLAMACPP-NPU](docs/LLAMACPP-NPU.md) |
 | **Eight Foundry NPU models listed but not run** | `qwen2.5-7b`, `deepseek-r1-7b`, `deepseek-r1-14b`, `phi-3-mini-4k`, `phi-3-mini-128k`, `qwen2.5-1.5b`, `qwen2.5-coder-1.5b` and `qwen2.5-coder-0.5b` appear in the catalogue with NPU variants. Whether each loads on this NPU, and how fast, is untested |
 | Ollama / LM Studio | Neither app was measured. Both build on llama.cpp, and stock llama.cpp on the CPU alone gave 119 prefill and 39 decode tok/s on the 30B coder model, with stable runs, which is the likeliest ballpark for a CPU-only app. Reported as CPU-only on Windows on Arm, not verified here |
 | `Microsoft.ML.OnnxRuntimeGenAI.QNN` | Pinned at 0.13.2 against the 0.17.1 used here. Outside the broken 0.16.x range so it may work, but it mixes the all-in-one packaging model with the plugin one. Untested |

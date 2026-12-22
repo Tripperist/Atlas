@@ -558,6 +558,9 @@ tried, and 64 generated tokens is a short decode.
 > decode is 27.3 tok/s (not 22 to 26) and GenieX's GPU now beats it. See
 > [First measurements on AC power](#first-measurements-on-ac-power-2026-10-17).
 
+> **At the same llama.cpp commit (2026-12-22), GenieX has no general lead:** the gaps here compare GenieX with an
+> older upstream build. That run also reached the NPU with stock llama.cpp: [LLAMACPP-NPU](LLAMACPP-NPU.md).
+
 The same GGUF through an unmodified upstream build: llama.cpp **b10566**
 (2026-08-21), the official `ggml-org` release asset
 `llama-b10566-bin-win-opencl-adreno-arm64.zip`, SHA256
