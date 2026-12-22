@@ -64,7 +64,7 @@ geniex serve --compute cpu --model "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4
 
 | Flag | Why |
 | --- | --- |
-| `--compute cpu` or `npu` | Not `gpu`: the GPU path is the llama.cpp OpenCL backend, which is slow on driver 32.0.181.0 ([write-up](ADRENO-DRIVER-32.0.181.0.md)). The NPU was much faster than the CPU in the scripted test, see [section 7](#the-same-model-on-the-npu-scripted-2026-12-21). The flag applies to every model the server loads. |
+| `--compute cpu` or `npu` | The NPU was much faster than the CPU in the scripted test, see [section 7](#the-same-model-on-the-npu-scripted-2026-12-21). `gpu` works again on Adreno 32.0.187.1 ([it was slow on 32.0.181.0](ADRENO-DRIVER-32.0.181.0.md)) but has not been tried behind an editor; its prefill was 284 tok/s against the NPU's 917 at 512 tokens. The flag applies to every model the server loads. |
 | `--nctx 32768` | The default is 4096, far too small for an editor: an agent's first request carries the system prompt and the tool definitions, thousands of tokens before your question. |
 | `--think=false` | No reasoning block in replies, which editors do not expect. |
 | `--keepalive 3600` | Keeps the model loaded for an hour of idle time, so only the first request pays the load (about 30 s for this model). |

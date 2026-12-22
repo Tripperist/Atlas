@@ -812,6 +812,9 @@ any.
 > **Finding: the new Adreno driver cuts GPU decode by 70 to 87 % through llama.cpp's OpenCL backend, and nothing
 > else moved.** The full account, with what it does not show, is in
 > [ADRENO-DRIVER-32.0.181.0.md](ADRENO-DRIVER-32.0.181.0.md). Stay on 32.0.172.2 for GPU work.
+>
+> **Fixed in 32.0.187.1 (2026-12-22):** the GPU figures returned
+> ([data sheet](data/adreno-driver-32.0.181.0.md#adreno-3201871-2026-12-22)).
 
 Two `stack-compare` runs on identical software (GenieX v0.9.3, llama.cpp `e467e5b`, Foundry 0.12.1, ONNX Runtime
 1.30.0, `onnxruntime-genai` 0.17.1, `onnxruntime-qnn` 2.7.0, Atlas code `bb4cf1d`), on AC power, Balanced, the CPU

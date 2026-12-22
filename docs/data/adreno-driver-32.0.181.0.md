@@ -3,6 +3,9 @@
 Measurements only. No interpretation: that is in [../ADRENO-DRIVER-32.0.181.0.md](../ADRENO-DRIVER-32.0.181.0.md)
 and [../BENCHMARKS.md](../BENCHMARKS.md#adreno-driver-3201810-against-3201722-2026-10-29).
 
+**Fixed in 32.0.187.1:** the GPU figures returned, see [Adreno 32.0.187.1](#adreno-3201871-2026-12-22). The sections
+before it record the two older drivers.
+
 ## System
 
 | | |
@@ -415,6 +418,90 @@ price, a gate, a date, a name, a closing time, a number of days, a baggage weigh
 69, 82 and 94 % of its length. The tool-call prompts give three tool signatures in a system prompt and ask for a JSON
 call; one asks a question that needs no tool.
 
+## Adreno 32.0.187.1 (2026-12-22)
+
+Qualcomm's [release notes](https://apigwx-aws.qualcomm.com/qsc/public/v1/api/download/software/tools/Windows_Graphics_Driver/Windows/ARM64/2026.12.1/release-notes/Qualcomm_Adreno_Driver-v2026.12.1.pdf)
+for this version list, for Snapdragon X2: "LLM performance degradation reported has been fixed". They give no cause, and
+their known issues still mention performance limitations in some GenAI models.
+
+| | |
+| --- | --- |
+| Adreno driver | 32.0.181.0 before, **32.0.187.1** now |
+| NPU driver | 30.0.230.10000 before, **30.0.226.0** now (installed by Windows Update; a lower version number with a newer date) |
+| Software, both | GenieX v0.13.0 (llama.cpp `56354d9`), Foundry Local 0.14.0, ONNX Runtime 1.32.0, genai 0.20.0, QNN 2.9.0, stock llama.cpp b10566 |
+| Stacks | `61fd2ad6791b` (2026-12-15) and `98b51baef475` (2026-12-22) |
+| Power | AC, scheme Balanced, nothing else running at the start of each step |
+
+Two drivers changed between the stacks, so a change on the NPU cannot be assigned to one of them.
+
+### GPU, across the three drivers
+
+Prefill is tok/s on a 512-token prompt; decode is tok/s. The 32.0.172.2 and 32.0.181.0 columns repeat the sections above.
+
+| Model, build, test | 172.2 | 181.0 | 187.1 |
+| --- | --- | --- | --- |
+| Qwen3-0.6B, stock, `-p 256 -n 32`: decode | 98.12 | 12.84 | 95.21 |
+| Qwen3-4B, GenieX llama.cpp: decode | 29.54 | 9.04 | 27.93 (28.66 on a repeat) |
+| Qwen3-4B, GenieX llama.cpp: prefill | 335.07 | 305.71 | 363.78 (367.88) |
+| Qwen3-4B, short prompt, 160 tokens: decode | 31.2 | 8.9 | 30.30 |
+| Qwen3-Coder-30B, stock, `-p 512 -n 128`: decode | 26.80 | 5.86 | 26.63 |
+| Qwen3-Coder-30B, stock: prefill | 248.36 | 68.19 | 232.41 |
+| Qwen3-Coder-30B, GenieX llama.cpp: decode | 31.57 * | 4.88 | 32.24 |
+| Qwen3-Coder-30B, GenieX llama.cpp: prefill | 288.48 * | 67.53 | 283.90 |
+| Qwen3-Coder-30B, GenieX short prompt, 160 tokens: decode | not measured | 4.70 | 33.80 |
+
+\* GenieX v0.9.0 (2026-10-17); the other columns are v0.9.3 and v0.13.0 for the GenieX rows. The stock llama.cpp rows
+are the like-for-like comparison: the same build on all three drivers. The 30B's stock prefill is 6 % below 32.0.172.2.
+
+### The 30B on the three compute units, 32.0.187.1
+
+One tool, one session. `geniex-bench`: 512-token prompt, 128 generated, 3 repeats, `-c 4096`. `geniex infer`: the
+160-token short prompt, 3 runs per unit, interleaved, one warm-up excluded.
+
+| | GPU | CPU | NPU |
+| --- | --- | --- | --- |
+| `geniex-bench` prefill (tok/s) | 283.90 | 115.66 | 917.48 |
+| `geniex-bench` decode (tok/s) | 32.24 | 30.95 | 34.03 |
+| `geniex-bench` first token (ms) | 1,804 | 4,427 | 558 |
+| `geniex infer` decode (tok/s) | 33.8 | 35.8 | 37.3 |
+| `geniex infer` first token (s) | 0.27 | 0.27 | 0.20 |
+| `geniex infer` process startup (s) | 7.6 | 9.7 | 32.1 |
+| Busy adapter during `geniex infer` | GPU 98 % | CPU 44 % | NPU 100 % |
+
+### CPU and NPU in the suite run
+
+The suite showed lower CPU decode than on 2026-12-15, which a GPU driver should not cause. The large drop did not repeat.
+
+| tok/s | 2026-12-15 | Suite, 12-22 | Repeat, 12-22 |
+| --- | --- | --- | --- |
+| Phi-4-mini, llama.cpp CPU decode | 29.29 | 10.82 | 27.80 |
+| Qwen3-4B, llama.cpp CPU decode | 28.78 | 19.74 | 25.95 |
+| Qwen3-4B, CPU short prompt decode | 32.00 | 26.40 | not repeated |
+| Qwen3-4B, QAIRT NPU prefill | 2,239 | 2,570 | 2,518 |
+| Qwen3-4B, llama.cpp NPU prefill | | 4,321 | 4,322 |
+
+Output quality (Qwen3-4B) passed as on 2026-12-15: short prompts 18/22 on the CPU and 19/22 on the NPU, tool calls 5/5
+and long context 8/8 on both.
+
+The canary (Qwen3-0.6B, stock) was ok before the suite (GPU prefill 1,576, decode 92.0) and warned after it (GPU
+prefill 1,172, 76 % of its reference; decode 95.4). The 4B's GPU prefill was the same in the suite and on the repeat.
+
+### Commands
+
+```powershell
+.\Scripts\Invoke-BenchCanary.ps1
+.\Scripts\Invoke-BenchSuite.ps1 -Suite stack-compare
+.\Scripts\Invoke-BenchPrefill.ps1 -Matrix -PromptTokens 512 -Repeat 3
+.\Scripts\Invoke-BenchPrefill.ps1 -Model unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0 -Plugin llama_cpp -Device gpu,cpu,npu -PromptTokens 512 -Repeat 3 -CtxSize 4096
+.\Scripts\Invoke-BenchDecode.ps1 -Model unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_0 -Compute gpu,cpu,npu -Repeat 3
+```
+
+Raw data: `.atlas-local/benchmarks/runs/20261222-075835-stack-compare`, the history records of stack `98b51baef475`, and
+`.atlas-local/benchmarks/20261222-082453-*.csv`.
+
+Not measured on 32.0.187.1: a rollback to 32.0.181.0 to confirm in both directions, WebGPU, the GenieX 0.6B and 1.7B,
+long prompts on the GPU, and the xmem setting.
+
 ## Not measured
 
 - Output quality beyond the fixed set in the section above: no log-probabilities or perplexity, no context longer
@@ -430,7 +517,7 @@ call; one asks a question that needs no tool.
   exist.
 - A `llama-bench` table on 32.0.172.2 (the figures above for that driver come from the wrapper's JSON runs).
 - Any profile, driver log, or OpenCL kernel timing.
-- Driver versions other than 32.0.172.2 and 32.0.181.0.
+- Driver versions other than 32.0.172.2, 32.0.181.0 and 32.0.187.1.
 - Machines other than the one above.
 
 ## Where the raw data is

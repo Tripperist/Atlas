@@ -1,5 +1,11 @@
 # Adreno driver 32.0.181.0: GPU decode regression
 
+> **Fixed, 2026-12-22.** Adreno **32.0.187.1** restores the GPU: the 30B on stock llama.cpp decodes at 26.6 tok/s
+> (5.9 on 32.0.181.0, 26.8 on 32.0.172.2) and prefills at 232 tok/s (68 and 248). Qualcomm's release notes say the
+> reported LLM degradation is fixed and give no cause. Use 32.0.187.1; the advice below to stay on 32.0.172.2 no
+> longer applies. Figures: [the data sheet](data/adreno-driver-32.0.181.0.md#adreno-3201871-2026-12-22).
+> The rest of this page is the account as written while the regression was open.
+
 **Finding, 2026-10-29.** After updating the Adreno graphics driver from **32.0.172.2** to **32.0.181.0**, the GPU
 generates tokens **70 to 87 % more slowly** through llama.cpp's OpenCL backend. Nothing else moved: the NPU, the
 CPU, and the GPU through WebGPU are unchanged. The result reproduced in both directions (new, old, new), on
