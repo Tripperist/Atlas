@@ -129,3 +129,6 @@ $shown = foreach ($m in $summary.models.PSObject.Properties) {
 $rows = @(Get-AtlasQualityRows -Records @($shown))
 $rows | Format-Table -AutoSize -Property @{ n = 'Model'; e = { $_.Model -replace '^.*/', '' } }, Variant, Short, Tools, LongContext, SameAsCpu, Decode | Out-String | Write-Host
 Write-Host 'Short and LongContext are checks passed. SameAsCpu is answers identical to the CPU: short and long-context.'
+
+# Wrong answers are a result; a generation that did not run is a failure.
+if ($summary.nonzeroExit -or $summary.unparsed -or $summary.empty) { exit 1 }

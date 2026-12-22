@@ -210,4 +210,9 @@ if ($control.NPUPeak -gt 0 -and $required.NPUPeak -lt ($control.NPUPeak * 0.6)) 
     Write-Host ('  NPU utilization during tool calls is well below the length-matched ' +
                 'control, so part of the work appears to leave the accelerated path.') -ForegroundColor Yellow
 }
+$errored = @($results | Where-Object { $_.Error }).Count
+if ($errored) {
+    Write-Host ("  {0} condition(s) had failed requests; see the errors above." -f $errored) -ForegroundColor Red
+    exit 1
+}
 exit 0

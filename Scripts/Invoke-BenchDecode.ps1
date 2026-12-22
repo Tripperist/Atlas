@@ -203,6 +203,12 @@ for ($i = 1; $i -le $Repeat; $i++) {
             if ($text -match '([\d.]+)\s*s\s*first token') { $firstTok = [double]$Matches[1] }
         }
 
+        if (-not $tokPerSec) {
+            Write-Host '  FAILED: geniex reported no throughput' -ForegroundColor Red
+            ($text -replace '\x1b\[[0-9;]*m', '') -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 3 |
+                ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+        }
+
         $wall = [math]::Round($sw.Elapsed.TotalSeconds, 2)
         $startup = if ($tokPerSec -and $tokCount -and $tokPerSec -gt 0) {
             [math]::Round($wall - ($tokCount / $tokPerSec), 2)
@@ -319,7 +325,9 @@ foreach ($label in $tierNames) {
 foreach ($lbl in $labels.Values) {
     $props += @{ n = "${lbl}%"; e = { [math]::Round(($_.Group | Measure-Object "${lbl}_Peak" -Maximum).Maximum, 1) }.GetNewClosure() }
 }
-($rows | Group-Object Compute | Select-Object $props | Sort-Object TokPerSec -Descending) |
+# A run with no throughput stays in the CSV but is in no mean and no history record.
+$good = @($rows | Where-Object TokPerSec)
+($good | Group-Object Compute | Select-Object $props | Sort-Object TokPerSec -Descending) |
     Format-Table -AutoSize
 
 # ------------------------------------------------------------------- CSV
@@ -345,7 +353,7 @@ try {
     # AtlasBaseline was imported at the top. Importing it again with -Force here would
     # discard the conditions the run was checked under.
     $state = Get-AtlasState
-    foreach ($g in ($rows | Group-Object Compute)) {
+    foreach ($g in ($good | Group-Object Compute)) {
         $avg = { param($f) ($g.Group | Measure-Object $f -Average).Average }
         Add-AtlasBenchmarkRecord -State $state -Source 'Invoke-BenchDecode.ps1' `
             -Model $Model -Compute $g.Name `
@@ -362,4 +370,9 @@ try {
 catch {
     # History is a convenience; never lose a completed benchmark over it.
     Write-Host "History not recorded: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+if ($good.Count -lt $rows.Count) {
+    Write-Host ("{0} of {1} run(s) failed." -f ($rows.Count - $good.Count), $rows.Count) -ForegroundColor Red
+    exit 1
 }

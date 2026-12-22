@@ -116,6 +116,11 @@ foreach ($unit in $Compute) {
 
         $seconds = [math]::Round($sw.Elapsed.TotalSeconds, 2)
         $ok = ($exit -eq 0)
+        if (-not $ok) {
+            Write-Host "  FAILED (exit $exit)" -ForegroundColor Red
+            ($text -replace '\x1b\[[0-9;]*m', '') -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 3 |
+                ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+        }
 
         # GenieX reports its own stats, e.g.
         #   -- 32.4 tok/s * 12 tok * 0.1 s first token --
@@ -208,3 +213,10 @@ Write-Host ''
 Write-Host 'Reminder: throughput alone is indirect evidence. For ONNX models,' -ForegroundColor DarkGray
 Write-Host 'prove it directly with:' -ForegroundColor DarkGray
 Write-Host '  .\.venv\Scripts\python.exe src\setup\check_qnn.py --prove-npu' -ForegroundColor DarkGray
+
+$failed = @($rows | Where-Object { -not $_.OK }).Count
+if ($failed) {
+    Write-Host ''
+    Write-Host ("{0} of {1} run(s) failed." -f $failed, $rows.Count) -ForegroundColor Red
+    exit 1
+}

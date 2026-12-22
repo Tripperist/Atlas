@@ -32,7 +32,9 @@
     found in the history later.
 
     A step that exits with code 4 means a prerequisite is not present (for example the
-    pinned llama.cpp build is not unpacked) and is reported as skipped, not failed.
+    pinned llama.cpp build is not unpacked) and is reported as skipped, not failed. A step in
+    which any run failed exits non-zero and is reported as failed; the runs that did finish are
+    still recorded and listed.
 
     Before the first step the canary runs (Invoke-BenchCanary.ps1: a half-minute fixed run of
     the pinned stock llama.cpp, compared with earlier AC runs). ok and no-reference go on; warn
@@ -286,7 +288,8 @@ if ($useCanary) {
     if ($aborted) { $line += ' **The suite did not run: the machine was not in its normal state.**' }
     elseif ($cb -and $cb.verdict -eq 'abort') { $line += ' **Run anyway with -IgnoreCanary: the figures are suspect.**' }
     elseif ('warn' -in @($cb.verdict, $ca.verdict)) { $line += ' **The machine was below 85 % of its AC reference: read the figures with that caveat.**' }
-    elseif ($ca -and $cb -and $cb.verdict -eq 'ok' -and $ca.verdict -in 'abort', 'error') { $line += ' **The machine drifted during the run.**' }
+    elseif ('error' -in @($cb.verdict, $ca.verdict)) { $line += ' **A canary run did not complete: the machine''s state is not confirmed.**' }
+    elseif ($ca -and $cb -and $cb.verdict -eq 'ok' -and $ca.verdict -eq 'abort') { $line += ' **The machine drifted during the run.**' }
     $md.Add($line); $md.Add('')
 }
 $md.Add('| Step | Status | Time | Records |')

@@ -238,3 +238,8 @@ if (-not $NoRecord) {
                   sampledTokPerSec = [math]::Round(($rows | Measure-Object Sampled -Average).Average, 1) } | Out-Null
     Write-Host ("Recorded under stack {0}; see -History" -f (Get-AtlasShortId $state.id)) -ForegroundColor Green
 }
+
+if ($rows.Count -lt $Repeat) {
+    Write-Host ("{0} of {1} run(s) failed." -f ($Repeat - $rows.Count), $Repeat) -ForegroundColor Red
+    exit 1
+}

@@ -50,7 +50,8 @@ function Cur([double]$Decode, [double]$Prefill, [string]$Cfg = 'gpu') { [pscusto
 Write-Host 'Which runs may be the reference' -ForegroundColor Cyan
 $all = @(
     (Ref 50 1000), (Ref 50 1000 -Ac $false), (Ref 50 1000 -Valid $false), (Ref 50 1000 -Verdict 'warn'), (Ref 50 1000 -Verdict 'abort'),
-    (Ref 50 1000 -Model 'other'), (Ref 50 1000 -Prompt 512), (Ref 50 1000 -Kind 'control'), (Ref 50 1000 -Ac $null)
+    (Ref 50 1000 -Model 'other'), (Ref 50 1000 -Prompt 512), (Ref 50 1000 -Kind 'control'), (Ref 50 1000 -Ac $null),
+    (Ref 50 1000 -Verdict 'incomplete')
 )
 $ref = @(Get-AtlasCanaryReference -Records $all -Model 'm' -PromptTokens 256)
 Check 'only canary, valid, AC, healthy, same model and prompt' ($ref.Count -eq 1) "$($ref.Count) kept"

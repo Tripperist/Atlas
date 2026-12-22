@@ -91,6 +91,10 @@ $current = @($run.Results | Group-Object Config | ForEach-Object {
 $history = @(Get-AtlasBenchmarkHistory)
 $reference = @(Get-AtlasCanaryReference -Records $history -Model $run.Model -PromptTokens $prompt)
 $v = Get-AtlasCanaryVerdict -Current $current -Reference $reference -WarnBelow $WarnBelow -AbortBelow $AbortBelow -MinReference $MinReference
+# A configuration whose runs failed is not in the verdict at all, so what did finish cannot say "ok".
+# An abort still stands. 'incomplete' records are never used as a reference.
+$expected = $controlArgs.Config.Count * $rounds
+$incomplete = @($run.Results).Count -lt $expected -and $v.Verdict -ne 'abort'
 
 Write-Host ''
 $v.Rows | Format-Table -AutoSize -Property Config, Metric,
@@ -101,7 +105,8 @@ $v.Rows | Format-Table -AutoSize -Property Config, Metric,
 
 $conditions = Get-AtlasRunConditions
 $color = switch ($v.Verdict) { 'ok' { 'Green' } 'no-reference' { 'Yellow' } 'warn' { 'Yellow' } default { 'Red' } }
-switch ($v.Verdict) {
+switch ($(if ($incomplete) { 'incomplete' } else { $v.Verdict })) {
+    'incomplete' { Write-Host ("Canary INCOMPLETE: {0} of {1} runs failed, so the machine's state is not confirmed." -f ($expected - @($run.Results).Count), $expected) -ForegroundColor Red }
     'ok' { Write-Host ("Canary ok: the lowest ratio is {0:P0} of the AC reference." -f $v.Worst.Ratio) -ForegroundColor $color }
     'warn' { Write-Host ("Canary WARN: {0} {1} is {2:P0} of the AC reference (below {3:P0}). Benchmarks run now need a caveat." -f $v.Worst.Config, $v.Worst.Metric, $v.Worst.Ratio, $WarnBelow) -ForegroundColor $color }
     'abort' { Write-Host ("Canary ABORT: {0} {1} is {2:P0} of the AC reference (below {3:P0}). The machine is not in its normal state; do not benchmark now." -f $v.Worst.Config, $v.Worst.Metric, $v.Worst.Ratio, $AbortBelow) -ForegroundColor $color }
@@ -119,11 +124,12 @@ if (-not $NoRecord) {
             -TokPerSec ([math]::Round($r.Decode, 2)) -Tokens $gen -PrefillTps ([math]::Round($r.Prefill, 2)) -PromptTokens $prompt `
             -N $run.Repeat -Order $r.Order -PromptKind 'synthetic (llama-bench -p)' `
             -Harness 'llama-bench' -HarnessVersion "$($run.Tag) ($($r.BuildCommit))" -ModelArtifact $run.ModelArtifact `
-            -Extra @{ engine = 'llama.cpp stock'; round = $r.Round; ngl = $r.Ngl; canaryVerdict = $v.Verdict
+            -Extra @{ engine = 'llama.cpp stock'; round = $r.Round; ngl = $r.Ngl; canaryVerdict = $(if ($incomplete) { 'incomplete' } else { $v.Verdict })
                       canaryWorstRatio = $(if ($v.Worst) { [math]::Round($v.Worst.Ratio, 3) } else { $null })
                       binarySource = $run.BinarySource; llamaBenchSha256 = $run.LlamaBenchSha256 } | Out-Null
     }
     Write-Host ("Recorded {0} canary measurement(s)." -f @($run.Results).Count) -ForegroundColor DarkGray
 }
 
+if ($incomplete) { exit 1 }
 switch ($v.Verdict) { 'warn' { exit 10 } 'abort' { exit 11 } default { exit 0 } }

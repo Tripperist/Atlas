@@ -185,6 +185,11 @@ Write-Host 'stub quality ok'
             Start-Sleep -Seconds 1
             $r = Run "-Suite stub -AllowBattery -Only first $common"
             Check 'warn: the suite runs, and the summary carries the caveat' (($r.Exit -eq 0) -and ($r.Output -match 'stub ok') -and ((Get-Content (Join-Path (Latest).FullName 'summary.md') -Raw) -match 'caveat'))
+            $env:STUB_CANARY_EXIT = '1'
+            Start-Sleep -Seconds 1
+            $r = Run "-Suite stub -AllowBattery -Only first $common"
+            $md = Get-Content (Join-Path (Latest).FullName 'summary.md') -Raw
+            Check 'a canary that did not complete (exit 1): the suite runs, and the summary says so, not drift' (($r.Exit -eq 0) -and ($md -match 'did not complete') -and ($md -notmatch 'drifted')) $md
             $env:STUB_CANARY_EXIT = '4'
             Start-Sleep -Seconds 1
             $r = Run "-Suite stub -AllowBattery -Only first $common"

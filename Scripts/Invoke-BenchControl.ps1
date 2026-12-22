@@ -209,3 +209,9 @@ if ($PassThru) {
         ArchiveSha256 = $archiveSha; ModelArtifact = $artifact; State = $state; PromptTokens = $PromptTokens; GenTokens = $GenTokens; Repeat = $Repeat
     }
 }
+
+$expected = $Rounds * @($Config).Count
+if ($results.Count -lt $expected) {
+    Write-Host ("{0} of {1} run(s) failed." -f ($expected - $results.Count), $expected) -ForegroundColor Red
+    exit 1
+}

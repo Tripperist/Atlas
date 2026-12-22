@@ -53,7 +53,7 @@ function Get-AtlasCanaryReference {
     @($Records | Where-Object {
         $_.kind -eq 'canary' -and $_.valid -ne $false -and $_.onAcPower -eq $true -and
         $_.model -eq $Model -and $_.promptTokens -eq $PromptTokens -and
-        $_.canaryVerdict -notin 'warn', 'abort'
+        $_.canaryVerdict -notin 'warn', 'abort', 'incomplete'
     } | Sort-Object { [datetime]$_.ts })
 }
 

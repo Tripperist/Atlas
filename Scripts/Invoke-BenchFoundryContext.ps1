@@ -241,3 +241,10 @@ if (-not $NoRecord) {
     }
     Write-Host ("Recorded {0} cell(s) under stack {1}" -f $cells.Count, (Get-AtlasShortId $state.id)) -ForegroundColor Green
 }
+
+$expected = @($PromptTokens).Count * @($targets).Count * $Repeat
+$succeeded = ($cells | Measure-Object N -Sum).Sum
+if ($succeeded -lt $expected) {
+    Write-Host ("{0} of {1} run(s) failed." -f ($expected - $succeeded), $expected) -ForegroundColor Red
+    exit 1
+}

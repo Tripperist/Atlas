@@ -20,6 +20,9 @@
     first, ...), so a drift in machine state does not line up with one runtime. Every run
     of each runtime is a history record, with the package versions that ran.
 
+    A run that fails is printed with its error. The runs that finished are still recorded, and
+    the script exits 1, so Invoke-BenchSuite.ps1 reports the step as failed.
+
     -QnnVersion builds the C# project against a different Qualcomm.ML.OnnxRuntime.QNN
     version (the csproj pins 2.6.0). NuGet downloads that package if it is not already in
     the local cache. The Python side uses whatever onnxruntime-qnn the virtual environment
@@ -113,12 +116,12 @@ function Invoke-Python([string]$Json) {
               '--n-gen', $NGen, '--repetitions', $Repetitions, '--seed', $Seed, '--json-out', $Json, '--no-record')
     if ($CpuOnly) { $argv += '--cpu-only' }
     if ($AllowBattery) { $argv += '--allow-battery' }
-    & $py @argv 2>&1 | Out-Null
+    & $py @argv 2>&1 | ForEach-Object { "$_" }
 }
 function Invoke-CSharp([string]$Json) {
     $argv = @($model, '--n-prompt', $NPrompt, '--n-gen', $NGen, '--repetitions', $Repetitions, '--seed', $Seed, '--json-out', $Json)
     if ($CpuOnly) { $argv += '--cpu-only' }
-    & $exe @argv 2>&1 | Out-Null
+    & $exe @argv 2>&1 | ForEach-Object { "$_" }
 }
 
 $results = [System.Collections.Generic.List[object]]::new()
@@ -128,16 +131,24 @@ for ($round = 1; $round -le $Rounds; $round++) {
     foreach ($rt in $ordered) {
         $json = [System.IO.Path]::GetTempFileName()
         Write-Host ("  round {0} {1,-6} ..." -f $round, $rt) -NoNewline
-        if ($rt -eq 'python') { Invoke-Python $json } else { Invoke-CSharp $json }
+        $output = @(if ($rt -eq 'python') { Invoke-Python $json } else { Invoke-CSharp $json })
+        $code = $LASTEXITCODE
         $r = try { Get-Content $json -Raw | ConvertFrom-Json } catch { $null }
         Remove-Item $json -Force -ErrorAction SilentlyContinue
-        if (-not $r -or -not $r.decodeTps) { Write-Host ' FAILED' -ForegroundColor Red; continue }
+        if (-not $r -or -not $r.decodeTps) {
+            Write-Host " FAILED (exit $code)" -ForegroundColor Red
+            # Unindented lines carry the error; indented ones are stack frames and source.
+            $output | Where-Object { $_ -match '^\S' } | Select-Object -Last 2 |
+                ForEach-Object { Write-Host "      $_" -ForegroundColor Red }
+            continue
+        }
         Write-Host (" prefill {0,7:N1} tok/s | decode {1,6:N1} tok/s | first token {2,5:N2} s" -f $r.prefillTps, $r.decodeTps, $r.ttftSeconds)
         $results.Add([pscustomobject]@{ Round = $round; Runtime = $rt; Order = $orderLabel; R = $r })
     }
 }
 
 if ($results.Count -eq 0) { Write-Host 'No run produced a result.' -ForegroundColor Red; exit 1 }
+$expected = $Rounds * @($Runtime).Count
 
 Write-Host ''
 $results | Group-Object Runtime | ForEach-Object {
@@ -162,4 +173,9 @@ if (-not $NoRecord) {
             -Extra $extra | Out-Null
     }
     Write-Host ("Recorded {0} run(s) under stack {1}" -f $results.Count, (Get-AtlasShortId $state.id)) -ForegroundColor Green
+}
+
+if ($results.Count -lt $expected) {
+    Write-Host ("{0} of {1} run(s) failed." -f ($expected - $results.Count), $expected) -ForegroundColor Red
+    exit 1
 }
